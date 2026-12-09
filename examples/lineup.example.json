@@ -1,0 +1,10 @@
+{
+  "home": {"name": "Home FC", "players": [
+    {"number": 1, "name": "Home Keeper", "position": "GK"},
+    {"number": 9, "name": "Home Striker", "position": "ST"}
+  ]},
+  "away": {"name": "Away FC", "players": [
+    {"number": 1, "name": "Away Keeper", "position": "GK"},
+    {"number": 4, "name": "Away Centre-back", "position": "CB"}
+  ]}
+}

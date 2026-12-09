@@ -1,0 +1,23 @@
+{
+  "models/football-pitch-detection.pt": {
+    "frames": 295,
+    "calibrated": 0.881,
+    "median_m": 8.39,
+    "p90_m": 77.34,
+    "within_2m": 0.067
+  },
+  "data/train/pitch_epoch1.pt": {
+    "frames": 295,
+    "calibrated": 0.949,
+    "median_m": 3.96,
+    "p90_m": 14.32,
+    "within_2m": 0.188
+  },
+  "models/football-pitch-soccernet.pt": {
+    "frames": 295,
+    "calibrated": 0.915,
+    "median_m": 2.09,
+    "p90_m": 9.08,
+    "within_2m": 0.481
+  }
+}

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Large or licensed assets: never commit
+models/
+data/
+runs/
+*.mp4
+*.mov
+*.mkv
+*.pt
+*.onnx
+
+# Published demo runs are committed deliberately from viewer/public/runs (data only unless licensed)
+!viewer/public/runs/
+
+# Node
+node_modules/
+viewer/dist/
+
+# OS
+.DS_Store
+.env

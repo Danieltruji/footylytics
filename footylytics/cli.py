@@ -1,4 +1,4 @@
-"""Command line: `footy process`, `footy publish`, `footy info`."""
+"""Command line: `footy process`, `footy render`, `footy info`."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,11 +9,25 @@ app = typer.Typer(help="Footylytics: broadcast football video -> tactical data."
 
 
 @app.command()
-def process(clip: Path, lineup: Path = typer.Option(None, help="Lineup JSON for names"),
-            out: Path = typer.Option(Path("runs/latest"), help="Run folder to write")):
-    """Run the full pipeline on a clip (detection -> identity -> analytics)."""
-    typer.echo("The video pipeline lands in the Perception phase (days 1-4). See docs/roadmap.md.")
-    raise typer.Exit(code=1)
+def process(clip: Path = typer.Argument(..., help="Video file or folder of frames"),
+            out: Path = typer.Option(None, help="Run folder (default runs/<clip name>)"),
+            source: str = typer.Option("unknown", help="Credit line for the footage"),
+            has_video: bool = typer.Option(False, help="Footage may be published with video (ADR 0002)"),
+            max_frames: int = typer.Option(None, help="Only process the first N frames"),
+            stride: int = typer.Option(2, help="Process every Nth frame"),
+            render: bool = typer.Option(True, help="Also write a debug video with overlays")):
+    """Run the pipeline on a clip: shots, detection, tracking, teams, pitch coordinates."""
+    from footylytics.pipeline import process as run_pipeline
+
+    name = clip.parent.name if clip.name == "img1" else (clip.stem if clip.suffix else clip.name)
+    out = out or Path("runs") / name
+    folder = run_pipeline(clip, out, name=name, source=source, has_video=has_video, max_frames=max_frames,
+                          stride=stride, log=typer.echo)
+    if render:
+        from footylytics.render.burn_in import render as burn
+
+        typer.echo(f"overlay video: {burn(clip, folder, folder / 'overlay.mp4', max_frames)}")
+    info(folder)
 
 
 @app.command()

@@ -6,7 +6,7 @@ Status key: ✅ done · 🔨 in progress · ⏳ next · 💤 parking lot
 |---|---|---|---|
 | Foundations | 0 | ✅ | PRD, ADRs, repo scaffold, analytics ported from prototype with tests, data downloads |
 | Perception | 1–4 | ✅ | ✅ detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. ⚠️ position error 4–7 m median on SoccerNet vs 2 m target (keypoint model trained on other stadiums) |
-| Identity | 5–6 | ⏳ | Shot segmentation, OSNet galleries, cross-cut relinking, jersey OCR, lineup names |
+| Identity | 5–6 | 🔨 | Shot segmentation, OSNet galleries, cross-cut relinking, jersey OCR, lineup names |
 | Analytics | 7–8 | ⏳ | Offside, pressure, pass options, space control, possession events, xG |
 | Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
 
@@ -63,3 +63,44 @@ Findings:
 Still open:
 - Track fragmentation: about 130–140 tracker ids for about 25 people per clip. This is the Identity phase (appearance embeddings + jersey numbers).
 - SNGS-022 p90 of 21.7 m means some stretches of bad calibration. Investigate during the eval week.
+
+## Identity log, part 1: motion-only stitching (2026-12-09)
+Scored with `eval/identity.py` against SoccerNet track ids. IDF1 is 1.0 when perfect. Players and goalkeepers only.
+
+| Clip | Setting | Our ids (21 real players) | Ids per real player | IDF1 |
+|---|---|---|---|---|
+| SNGS-021 | ByteTrack alone | 172 | 5.6 | 0.448 |
+| SNGS-021 | + relinking (tuned) | 103 | 4.0 | **0.548** |
+| SNGS-022 | ByteTrack alone | 205 | 9.1 | 0.371 |
+| SNGS-022 | + relinking (tuned) | 99 | 7.1 | 0.408 |
+| SNGS-023 (not used for tuning) | ByteTrack alone | 173 | 11.1 | 0.476 |
+| SNGS-023 (not used for tuning) | + relinking | 91 | 9.3 | 0.483 |
+
+Findings:
+- ByteTrack ids are 95–97% pure. The problem is fragmentation, not swaps: players get a new id after misses of 1–11 frames. The detector misses 21–30% of real-player frames, which also caps IDF1.
+- Tried and rejected:
+  - Tracking in pitch coordinates (IDF1 0.26). Homography jitter of about 1 m per frame is larger than a player's motion between frames.
+  - Passing low-confidence boxes to ByteTrack. No change.
+  - A loose pitch-space gap radius: 66 of 91 links were wrong on SNGS-022.
+- What works: gap closing in image space with camera motion cancelled through the homographies (H_a then H_b^-1), gated at 2.5 box heights + 1.0 per second of gap, plus merging duplicate ids that overlap on the same player.
+- Fixed: homographies were stored rounded to 6 decimals, which destroyed the perspective terms. They're now stored at full precision.
+- Ceiling: motion alone can't separate players in crowds or over gaps beyond about 1.5 s. Next: appearance embeddings and jersey numbers.
+
+## Identity log, part 2: appearance + jersey numbers (2026-12-09)
+| Clip | IDF1 motion only | IDF1 + appearance + numbers | Jersey coverage | Jersey precision |
+|---|---|---|---|---|
+| SNGS-021 | 0.548 | **0.557** | 33% | 100% |
+| SNGS-022 | 0.408 | **0.419** | 63% | 90% |
+| SNGS-023 (not used for tuning) | 0.483 | **0.492** | 21% | 75% |
+
+Coverage = share of real players (with a visible GT number) whose main identity got a number. Precision = share of those numbers that are right.
+
+Findings:
+- Off-the-shelf OSNet (MSMT17) separates opponents easily (cosine about 0.7 vs 0.92 same player), but not teammates in identical kits (0.89 vs 0.92). Same-player-vs-teammate AUC is 0.62–0.67, so as a tie-breaker in relinking it adds less than +0.01 IDF1.
+- EasyOCR jersey reads: about 25% of crops taller than 120 px give a number, 75% of them correct, and almost nothing below 100 px. A confidence-weighted vote per identity gives 75–100% precision on the numbers we assign.
+- Numbers merge identities of the same team that never share a frame, which also works across camera cuts.
+
+Next levers, in order of expected impact:
+1. Fine-tune OSNet on football crops (SoccerNet GSR training clips have true ids) so teammates separate.
+2. Detector recall (21–30% of player frames missed) caps IDF1 and causes the fragments in the first place.
+3. A stronger jersey recogniser (e.g. PARSeq trained on SoccerNet jersey numbers) for coverage.

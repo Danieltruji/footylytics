@@ -1,8 +1,8 @@
 """The Perception pipeline: clip -> run folder.
 
-shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON.
-Identity across cuts and jersey names arrive in the Identity phase; until then a
-player's id is unique per camera shot.
+shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON -> identity.
+Identity (footylytics.identity.resolve) stitches tracker fragments by motion and appearance,
+reads jersey numbers, merges by number (also across camera cuts) and names players from a lineup.
 """
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ import numpy as np
 
 from footylytics.calib.pitch import HomographySmoother, apply, fit_homography
 from footylytics.detect.detector import Detector
+from footylytics.identity import embed as emb_mod
+from footylytics.identity import jersey
+from footylytics.identity.resolve import resolve_run
 from footylytics.ingest.reader import open_clip
 from footylytics.ingest.shots import CutDetector, label_shots
 from footylytics.io.schema import Detection, Frame, Player, RunManifest, write_run
@@ -40,13 +43,20 @@ class _Raw:
 
 def process(clip: str | Path, out: str | Path, name: str | None = None, source: str = "unknown",
             has_video: bool = False, max_frames: int | None = None, models_dir: str | Path = "models",
-            stride: int = 2, kp_every: int = 2, log=print) -> Path:
+            stride: int = 2, kp_every: int = 2, det_conf: float = 0.1, lineup: str | Path | None = None,
+            identity: bool = True, log=print) -> Path:
     """stride: process every Nth frame (2 -> 12.5 fps on 25 fps video, like broadcast tracking providers).
-    kp_every: re-detect pitch keypoints every Nth processed frame; the smoother carries the camera between."""
+    kp_every: re-detect pitch keypoints every Nth processed frame; the smoother carries the camera between.
+    det_conf: detector threshold. Kept low on purpose: ByteTrack uses low-confidence boxes in its second
+    association pass to carry players through partial occlusion, and only high-confidence boxes start tracks."""
     t0 = time.time()
     info, frames = open_clip(clip)
     name = name or (Path(clip).parent.name if Path(clip).name == "img1" else Path(clip).stem)
-    det, cuts = Detector(models_dir), CutDetector()
+    det, cuts = Detector(models_dir, conf=det_conf), CutDetector()
+    embedder = emb_mod.Embedder() if identity else None
+    gallery = emb_mod.FragmentGallery()
+    reader = jersey.JerseyReader() if identity else None
+    sched, reads = jersey.ReadScheduler(), []
     tracker, smoother = PeopleTracker(info.fps / stride), HomographySmoother(info.width, info.height)
     raw: list[_Raw] = []
     shot, cut_pending, n = 0, False, 0
@@ -79,6 +89,16 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
                     if f is not None:
                         r.feats[int(g)] = f
         raw.append(r)
+        if identity and len(gids):
+            people = cls != 3                                  # not referees
+            if n % 2 == 0 and people.any():                    # appearance fingerprints, every other frame
+                gallery.add(gids[people], boxes[people], embedder(img, boxes[people]))
+            t_now = i / info.fps
+            for g, b, c in zip(gids, boxes, cls, strict=True):   # jersey numbers on large crops, rate-limited
+                if c == 2 and sched.wants(int(g), t_now, b):
+                    rd = reader(img, b)
+                    if rd:
+                        reads.append({"id": int(g), "t": round(t_now, 3), "number": rd[0], "conf": round(rd[1], 3)})
         if n % 25 == 1:
             log(f"  frame {i}/{info.n_frames}  shot {shot}  people {len(gids)}  calibrated {H is not None}"
                 f"  {(i + 1) / (time.time() - t0):.1f} video-fps")
@@ -142,13 +162,19 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
         out_frames.append(Frame(i=r.i, t=round(r.i / info.fps, 3), shot=r.shot, shot_type=shot_type[r.shot],
                                 home_attacks=1, detections=dets,
                                 ball=None if ball[i] is None else np.round(ball[i], 2).tolist(),
-                                homography=None if r.H is None else np.round(r.H, 6).tolist()))
+                                homography=None if r.H is None else (r.H / r.H[2, 2]).tolist()))  # full precision
     players = [Player(id=g, side=s, number=None, name=None, provisional=True) for g, s in seen.items() if s]
     manifest = RunManifest(name=name, source=source, has_video=has_video, fps=info.fps,
                            width=info.width, height=info.height, n_frames=len(out_frames),
                            home="Home", away="Away", players=players,
                            shots=[{"start": s["start"], "end": s["end"], "type": s["type"]} for s in shots])
     folder = write_run(out, manifest, out_frames, [])
+    if identity:
+        emb_mod.save(folder, gallery.fingerprints())
+        jersey.save_reads(folder, reads)
+    ids = resolve_run(folder, lineup)   # fragments -> one id per player, with number and name
+    log(f"identity: {ids['fragments']} tracker fragments -> {ids['identities']} players, "
+        f"{ids['numbered']} with a jersey number, {ids['named']} named")
     log(f"done: {len(out_frames)} frames in {time.time() - t0:.0f}s, {len(shots)} shots, "
         f"{len(players)} player tracks, calibrated {sum(r.H is not None for r in raw)}/{len(raw)} frames")
     return folder

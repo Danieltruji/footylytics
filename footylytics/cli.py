@@ -15,6 +15,7 @@ def process(clip: Path = typer.Argument(..., help="Video file or folder of frame
             has_video: bool = typer.Option(False, help="Footage may be published with video (ADR 0002)"),
             max_frames: int = typer.Option(None, help="Only process the first N frames"),
             stride: int = typer.Option(2, help="Process every Nth frame"),
+            lineup: Path = typer.Option(None, help="Lineup JSON: names players from their jersey numbers"),
             render: bool = typer.Option(True, help="Also write a debug video with overlays")):
     """Run the pipeline on a clip: shots, detection, tracking, teams, pitch coordinates."""
     from footylytics.pipeline import process as run_pipeline
@@ -22,12 +23,22 @@ def process(clip: Path = typer.Argument(..., help="Video file or folder of frame
     name = clip.parent.name if clip.name == "img1" else (clip.stem if clip.suffix else clip.name)
     out = out or Path("runs") / name
     folder = run_pipeline(clip, out, name=name, source=source, has_video=has_video, max_frames=max_frames,
-                          stride=stride, log=typer.echo)
+                          stride=stride, lineup=lineup, log=typer.echo)
     if render:
         from footylytics.render.burn_in import render as burn
 
         typer.echo(f"overlay video: {burn(clip, folder, folder / 'overlay.mp4', max_frames)}")
     info(folder)
+
+
+@app.command()
+def identify(run: Path, lineup: Path = typer.Option(None, help="Lineup JSON for names")):
+    """Re-run identity resolution on an existing run (no detection needed)."""
+    from footylytics.identity.resolve import resolve_run
+
+    r = resolve_run(run, lineup)
+    typer.echo(f"{run}: {r['fragments']} fragments -> {r['identities']} players, "
+               f"{r['numbered']} numbered, {r['named']} named")
 
 
 @app.command()

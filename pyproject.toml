@@ -24,6 +24,8 @@ cv = [
     "transformers>=4.46",
     "umap-learn>=0.5.7",
     "scikit-learn>=1.5",
+    "boxmot>=13.0",
+    "easyocr>=1.7",
 ]
 
 [project.scripts]

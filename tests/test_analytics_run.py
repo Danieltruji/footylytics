@@ -60,7 +60,7 @@ def test_fast_ball_at_goal_is_a_shot_with_xg():
         ball = [38.5, 2] if k < 20 else [38 + (k - 20) * 1.6, 2 - (k - 20) * 0.1]
         if ball[0] > 52:
             ball = None
-        dets = base(k)
+        dets = base(k) + [p(4, -20, 0)]            # a home centre-back stays deep: the direction stays clear
         dets[2] = p(3, 38, 2)                      # home 3 on the ball near the box
         frames.append(fr(k, dets, ball))
     _, events = analyze(frames)
@@ -86,3 +86,45 @@ def test_direction_comes_from_the_convincing_keeper():
         frames.append(fr(k, dets, [10.5, 0]))
     recs, _ = analyze(frames)
     assert recs[0]["home_attacks"] == 1          # the away keeper (30 labels, x=+50) defends +x
+
+
+def test_direction_unsure_when_teams_overlap_withholds_line_and_shots():
+    frames = []
+    for k in range(30):     # both teams packed at the same depth (like a corner)
+        dets = [p(2, 30, 0), p(3, 32, 5), p(12, 31, -3, "away"), p(13, 31, 4, "away")]
+        frames.append(fr(k, dets, [30.5, 0]))
+    recs, events = analyze(frames)
+    assert recs[-1]["direction_sure"] is False
+    assert "line_x" not in recs[-1] and "shape" not in recs[-1]
+    assert all("value_gain" not in o for o in recs[-1].get("options", []))
+    assert not any(e["type"] == "shot" for e in events)
+
+
+def _pass_frames(receiver_x):
+    """Home 2 passes to home 3 at frame 15; away defenders at 30 (second-last) and keeper at 50."""
+    frames = []
+    for k in range(40):
+        ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 2.0, 0] if k < 25 else [receiver_x + 0.5, 0])
+        dets = [p(1, -50, 0, role="goalkeeper"), p(2, 10, 0), p(3, receiver_x if k < 15 else receiver_x, 0),
+                p(5, -20, 0), p(11, 50, 0, "away", "goalkeeper"), p(12, 30, -5, "away"), p(13, 30, 5, "away")]
+        frames.append(fr(k, dets, ball))
+    return frames
+
+
+def test_pass_to_a_receiver_beyond_the_second_last_defender_is_offside():
+    _, events = analyze(_pass_frames(receiver_x=33))
+    passes = [e for e in events if e["type"] == "pass"]
+    assert passes and passes[0]["to_id"] == 3 and passes[0]["offside"] is True
+
+
+def test_level_or_behind_the_line_is_onside():
+    _, events = analyze(_pass_frames(receiver_x=29))
+    passes = [e for e in events if e["type"] == "pass"]
+    assert passes and passes[0]["offside"] is False
+
+
+def test_never_offside_in_own_half():
+    from footylytics.analytics.offside import offside_attackers, offside_line_x
+
+    line = offside_line_x(np.array([[-30.0, 0], [-10.0, 0]]), ball_x=-15.0)   # all defenders in attackers' own half
+    assert line == 0.0 and not offside_attackers(np.array([[-1.0, 0]]), line)[0]

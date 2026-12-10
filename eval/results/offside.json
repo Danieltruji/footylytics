@@ -1,0 +1,92 @@
+[
+  {
+    "clip": "SNGS-021",
+    "frames": 95,
+    "median_m": 0.7848995403485874,
+    "within_1m": 0.5263157894736842,
+    "within_2m": 0.7368421052631579,
+    "flag_agreement": 0.9962756052141527,
+    "flags": 537
+  },
+  {
+    "clip": "SNGS-022",
+    "frames": 76,
+    "median_m": 1.3099948184056736,
+    "within_1m": 0.19736842105263158,
+    "within_2m": 0.7236842105263158,
+    "flag_agreement": 1.0,
+    "flags": 327
+  },
+  {
+    "clip": "SNGS-023",
+    "frames": 58,
+    "median_m": 1.9654466626889775,
+    "within_1m": 0.1724137931034483,
+    "within_2m": 0.5172413793103449,
+    "flag_agreement": 0.8788732394366198,
+    "flags": 355
+  },
+  {
+    "clip": "SNGS-024",
+    "frames": 48,
+    "median_m": 0.0,
+    "within_1m": 0.7708333333333334,
+    "within_2m": 0.7916666666666666,
+    "flag_agreement": 0.9173553719008265,
+    "flags": 121
+  },
+  {
+    "clip": "SNGS-025",
+    "frames": 0,
+    "median_m": NaN,
+    "within_1m": NaN,
+    "within_2m": NaN,
+    "flag_agreement": 0.0,
+    "flags": 0
+  },
+  {
+    "clip": "SNGS-026",
+    "frames": 34,
+    "median_m": 0.6135497368795026,
+    "within_1m": 0.5294117647058824,
+    "within_2m": 0.5882352941176471,
+    "flag_agreement": 0.9484536082474226,
+    "flags": 97
+  },
+  {
+    "clip": "SNGS-027",
+    "frames": 64,
+    "median_m": 3.8428762943408117,
+    "within_1m": 0.046875,
+    "within_2m": 0.25,
+    "flag_agreement": 0.6382113821138211,
+    "flags": 246
+  },
+  {
+    "clip": "SNGS-028",
+    "frames": 64,
+    "median_m": 0.0,
+    "within_1m": 0.875,
+    "within_2m": 0.921875,
+    "flag_agreement": 0.9849397590361446,
+    "flags": 332
+  },
+  {
+    "clip": "SNGS-029",
+    "frames": 63,
+    "median_m": 0.0,
+    "within_1m": 0.8571428571428571,
+    "within_2m": 0.8571428571428571,
+    "flag_agreement": 1.0,
+    "flags": 262
+  },
+  {
+    "clip": "SNGS-030",
+    "frames": 0,
+    "median_m": NaN,
+    "within_1m": NaN,
+    "within_2m": NaN,
+    "flag_agreement": 0.0,
+    "flags": 0
+  }
+]

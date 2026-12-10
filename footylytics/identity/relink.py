@@ -217,3 +217,74 @@ def build_tracklets(frames: list[dict]) -> dict[int, Tracklet]:
             t.H.append(None if f.get("homography") is None else np.asarray(f["homography"], float))
     return tr
 
+
+
+APP_MERGE_MIN = 0.85      # cosine needed to merge two identities on appearance alone (tuned, see roadmap)
+
+
+def identity_fingerprints(frames: list[dict], new_of: dict[int, int], emb: dict[int, np.ndarray]) -> dict:
+    """Identity -> fingerprint: mean of its fragments' fingerprints, weighted by fragment length."""
+    length: dict[int, int] = defaultdict(int)
+    for f in frames:
+        for d in f["detections"]:
+            length[d["id"]] += 1
+    acc: dict[int, np.ndarray] = {}
+    for frag, ident in new_of.items():
+        if frag in emb:
+            acc[ident] = acc.get(ident, 0) + emb[frag] * max(length.get(frag, 1), 1)
+    return {i: v / (np.linalg.norm(v) + 1e-9) for i, v in acc.items()}
+
+
+def merge_by_appearance(frames: list[dict], fps: dict[int, np.ndarray],
+                        min_cos: float | None = None) -> tuple[list[dict], dict[int, int]]:
+    """Agglomerative merge of identities with matching fingerprints that are never on screen together.
+
+    Works over long gaps and across camera cuts, where motion can't help. Teams must match.
+    The best-matching pair is merged first; merged fingerprints are re-averaged.
+    """
+    min_cos = APP_MERGE_MIN if min_cos is None else min_cos
+    span: dict[int, set] = defaultdict(set)
+    side: dict[int, str | None] = {}
+    group: dict[int, str] = {}
+    for f in frames:
+        for d in f["detections"]:
+            span[d["id"]].add(f["i"])
+            group.setdefault(d["id"], "ref" if d["role"] == "referee" else "player")
+            if d["side"]:
+                side.setdefault(d["id"], d["side"])
+    vec = {i: v for i, v in fps.items() if i in span and group.get(i) == "player"}
+    weight = {i: len(span[i]) for i in vec}
+    remap: dict[int, int] = {}
+    while True:
+        ids = sorted(vec)
+        best, pair = min_cos, None
+        for a_i, a in enumerate(ids):
+            for b in ids[a_i + 1:]:
+                if side.get(a) and side.get(b) and side[a] != side[b]:
+                    continue
+                if span[a] & span[b]:
+                    continue
+                c = float(vec[a] @ vec[b])
+                if c > best:
+                    best, pair = c, (a, b)
+        if pair is None:
+            break
+        a, b = pair                                    # merge b into a
+        v = vec[a] * weight[a] + vec[b] * weight[b]
+        vec[a] = v / (np.linalg.norm(v) + 1e-9)
+        weight[a] += weight[b]
+        span[a] |= span[b]
+        side[a] = side.get(a) or side.get(b)
+        del vec[b]
+        remap[b] = a
+        for k, v2 in list(remap.items()):            # keep chains flat
+            if v2 == b:
+                remap[k] = a
+    if not remap:
+        return frames, {}
+    out = []
+    for f in frames:
+        f2 = dict(f)
+        f2["detections"] = [{**d, "id": remap.get(d["id"], d["id"])} for d in f["detections"]]
+        out.append(f2)
+    return out, remap

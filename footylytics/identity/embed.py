@@ -16,13 +16,15 @@ from pathlib import Path
 
 import numpy as np
 
-WEIGHTS = Path("models/reid/osnet_x0_25_msmt17.pt")
+WEIGHTS = Path("models/reid/osnet_x0_25_msmt17.pt")              # generic pedestrian re-ID (BoxMOT)
+FOOTBALL_WEIGHTS = Path("models/reid/osnet_x0_25_soccernet.pt")  # fine-tuned on SoccerNet (scripts/train_reid.py)
 MIN_H = 40          # pixels: smaller crops are too blurry to fingerprint
 TOP_K = 8           # crops per fragment kept for its fingerprint
 
 
 class Embedder:
-    def __init__(self, weights: str | Path = WEIGHTS, device: str | None = None):
+    def __init__(self, weights: str | Path = WEIGHTS, device: str | None = None,
+                 football: str | Path | None = FOOTBALL_WEIGHTS):
         import boxmot.reid as reid
         import torch
 
@@ -31,7 +33,13 @@ class Embedder:
         self.dev = device or pick()
         enc = reid.create_reid_encoder(str(weights), device=self.dev, allow_download=False)
         rt = enc._runtime                      # the PyTorch backend holding the OSNet module
-        self.model = rt.model.eval()
+        self.model = rt.model
+        if football and Path(football).exists():        # prefer the football fine-tune when it has been trained
+            self.model.load_state_dict(torch.load(football, map_location="cpu"), strict=False)
+            self.weights = Path(football)
+        else:
+            self.weights = Path(weights)
+        self.model = self.model.to(self.dev).eval()
         self.h, self.w = rt.input_shape
         def _arr(v):  # BoxMOT may hold these as device tensors
             return np.asarray(v.detach().cpu() if hasattr(v, "detach") else v, np.float32).reshape(1, 1, 3)
@@ -55,8 +63,15 @@ class Embedder:
             crops.append((c - self.mean) / self.std)
         x = self.torch.from_numpy(np.stack(crops).transpose(0, 3, 1, 2).copy()).to(self.dev)
         with self.torch.no_grad():
-            f = self.model(x).float().cpu().numpy()
+            f = _features(self.model, x).float().cpu().numpy()
         return f / (np.linalg.norm(f, axis=1, keepdims=True) + 1e-9)
+
+
+def _features(m, x):
+    """The 512-d fingerprint before the identity classifier (same vector the fine-tune trains)."""
+    for name in ("conv1", "maxpool", "conv2", "conv3", "conv4", "conv5"):
+        x = getattr(m, name)(x)
+    return m.fc(m.global_avgpool(x).flatten(1))
 
 
 class FragmentGallery:
@@ -103,7 +118,10 @@ def embed_run(clip: str | Path, folder: str | Path, every: int = 2, log=print) -
     """Fingerprint every fragment of an existing run (ids as in frames.json) from its clip."""
     from footylytics.ingest.reader import open_clip
 
-    frames = {f["i"]: f for f in json.loads((Path(folder) / "frames.json").read_text())}
+    src = Path(folder) / "fragments.json"          # raw tracker fragments, if identity has already run
+    if not src.exists():
+        src = Path(folder) / "frames.json"
+    frames = {f["i"]: f for f in json.loads(src.read_text())}
     keep = sorted(frames)[::every]
     keep_set = set(keep)
     emb, gal = Embedder(), FragmentGallery()

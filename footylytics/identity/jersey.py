@@ -136,7 +136,10 @@ def read_run(clip: str | Path, folder: str | Path, log=print) -> list[dict]:
     """OCR jersey numbers for an existing run (fragment ids as in frames.json), from its clip."""
     from footylytics.ingest.reader import open_clip
 
-    frames = {f["i"]: f for f in json.loads((Path(folder) / "frames.json").read_text())}
+    src = Path(folder) / "fragments.json"          # raw tracker fragments, if identity has already run
+    if not src.exists():
+        src = Path(folder) / "frames.json"
+    frames = {f["i"]: f for f in json.loads(src.read_text())}
     reader, sched, reads = JerseyReader(), ReadScheduler(), []
     _, imgs = open_clip(clip)
     last = max(frames)

@@ -106,3 +106,14 @@ def test_lineup_names_identities(tmp_path):
     r = resolve_run(tmp_path, lineup)
     m = json.loads((tmp_path / "manifest.json").read_text())
     assert r["named"] == 1 and m["players"][0]["name"] == "R. Jiménez" and m["home"] == "Mexico"
+
+
+def test_appearance_merge_needs_match_no_overlap_same_team():
+    from footylytics.identity.relink import merge_by_appearance
+
+    a, b = np.array([1.0, 0, 0]), np.array([0.0, 1, 0])
+    frames = [frame(k * 0.08, [det(1, 300)]) for k in range(5)]                                   # id 1 early
+    frames += [frame(k * 0.08, [det(2, 1500), det(3, 900), det(4, 600, side="away")]) for k in range(20, 25)]
+    fps = {1: a, 2: a, 3: b, 4: a}   # 2 looks like 1; 3 looks different; 4 looks like 1 but is on the other team
+    _, remap = merge_by_appearance(frames, fps, min_cos=0.85)
+    assert remap == {2: 1}

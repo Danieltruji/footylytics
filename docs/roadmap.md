@@ -104,3 +104,27 @@ Next levers, in order of expected impact:
 1. Fine-tune OSNet on football crops (SoccerNet GSR training clips have true ids) so teammates separate.
 2. Detector recall (21–30% of player frames missed) caps IDF1 and causes the fragments in the first place.
 3. A stronger jersey recogniser (e.g. PARSeq trained on SoccerNet jersey numbers) for coverage.
+
+## Identity log, part 3: football re-ID fine-tune + appearance merge (2026-12-09)
+Dataset: `scripts/make_reid_dataset.py` builds crops of 947 identities (51.5k crops) from 45 SoccerNet clips. Val: 3 clips. Test: the same 10 held-out clips as before.
+Training: `scripts/train_reid.py`. OSNet x0.25 initialised from MSMT17; every batch is 16 players x 4 crops from one match, so the hard negatives are teammates; cross-entropy + batch-hard triplet loss.
+
+| Validation (crop level) | Teammate AUC | Rank-1 within match |
+|---|---|---|
+| Generic MSMT17 weights | 0.825 | 0.485 |
+| Fine-tuned, pass 5 (best) | **0.989** | 0.909 |
+
+| Held-out clip (fragment level) | Teammate AUC, generic | Teammate AUC, football | IDF1 before | IDF1 + appearance merge |
+|---|---|---|---|---|
+| SNGS-021 | 0.65 | **0.95** | 0.556 | **0.611** |
+| SNGS-022 | 0.67 | **0.94** | 0.419 | **0.484** |
+| SNGS-023 | 0.62 | **0.88** | 0.492 | **0.521** |
+
+Findings:
+- Fine-tuning fixed the teammate problem: same player cos about 0.9 vs teammate about 0.65 (before: 0.92 vs 0.89).
+- A better tie-breaker alone didn't move IDF1: motion gating never offered the long-gap candidates. Appearance now merges on its own (same team, never on screen together, cos >= 0.85), which also covers camera cuts.
+- Caveats:
+  - The 0.85 merge threshold was picked on the same 3 clips it is reported on. Confirm it on other test clips.
+  - Wrong merges can carry a jersey number onto the wrong player (SNGS-023 jersey precision 0.75 -> 0.60).
+- Remaining cap: the detector misses 21–30% of player frames. With about 75% recall, IDF1 can't exceed roughly 0.83 however good identity is.
+- Bug fixed: fingerprinting and jersey reads now always use the raw tracker fragments (`fragments.json`), not stitched ids.

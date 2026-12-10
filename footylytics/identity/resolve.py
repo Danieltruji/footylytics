@@ -1,6 +1,7 @@
 """Identity resolution for a run: fragments -> one id per player, with number and name.
 
 1. relink: stitch tracker fragments by camera-compensated motion (+ appearance tie-break)
+1b. appearance merge: identities with matching football fingerprints, never on screen together
 2. vote:   jersey number per identity from fragment-level OCR reads
 3. merge:  same team + same confident number + never on screen together -> same player
 4. name:   (team, number) -> name from the lineup, if one is given
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from footylytics.identity import jersey
 from footylytics.identity.embed import load as load_emb
-from footylytics.identity.relink import relink
+from footylytics.identity.relink import identity_fingerprints, merge_by_appearance, relink
 from footylytics.io.lineup import Lineup, load_lineup
 
 
@@ -30,7 +31,11 @@ def resolve_run(folder: str | Path, lineup: str | Path | Lineup | None = None) -
     lu = load_lineup(lineup) if isinstance(lineup, str | Path) else lineup
     n_frag = len({d["id"] for f in frames for d in f["detections"]})
 
-    stitched, new_of = relink(frames, emb=load_emb(folder))
+    emb = load_emb(folder)
+    stitched, new_of = relink(frames, emb=emb)
+    # appearance merge: long gaps and camera cuts, where motion can't link fragments
+    stitched, app_remap = merge_by_appearance(stitched, identity_fingerprints(frames, new_of, emb))
+    new_of = {k: app_remap.get(v, v) for k, v in new_of.items()}
     side_of = {}
     for f in stitched:
         for d in f["detections"]:

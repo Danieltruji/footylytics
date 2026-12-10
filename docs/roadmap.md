@@ -7,7 +7,7 @@ Status key: ✅ done · ⚠️ built, PRD targets not yet met · 🔨 in progres
 | Foundations | 0 | ✅ | PRD, ADRs, repo scaffold, analytics ported from prototype with tests, data downloads |
 | Perception | 1–4 | ✅ | Detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. Pitch model fine-tuned on SoccerNet: calibration error 8.4 m → 2.1 m, end-to-end 2.4 m median (target 2 m, just over) |
 | Identity | 5–6 | ⚠️ | Built: shot segmentation, motion stitching, football re-ID (teammate separation 0.62–0.67 → 0.88–0.95), appearance + number merge, jersey OCR, lineup names. IDF1 0.48–0.61. Not met: P0-5 (cuts untested), P0-6 (naming below 70%). See *Identity: PRD target check* |
-| Analytics | 7–8 | ⏳ | Offside, pressure, pass options, space control, possession events, xG |
+| Analytics | 7–8 | 🔨 | Offside, pressure, pass options, space control, possession events, xG |
 | Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
 
 ## Parking lot 💤
@@ -145,3 +145,39 @@ Planned close-out (about half a day, data already on disk):
 1. **Cut test for P0-4/P0-5.** Join two SoccerNet clips from the same match (same players, `game_id` in the labels) to create real cuts. Score ID switches per cut.
 2. **Threshold confirmation.** Run identity on SNGS-024–030 with no re-tuning and report IDF1 and jersey accuracy.
 3. **Jersey coverage (P0-6).** Either try a stronger number recogniser (e.g. PARSeq trained on SoccerNet jersey numbers), or record it as a known limitation in the accuracy report and the case study.
+
+## Analytics log: all 10 held-out clips (2026-12-10)
+Produced by `eval/all.py`. Players' pitch error is end-to-end (detection + calibration). Ball px error is measured in the image after mapping our ball back through our own homography, so a broken calibration shows up here too.
+
+| clip | action | pos_med_m | idf1 | ids | jersey_cov | jersey_prec | ball_found | ball_px | poss_team_acc | poss_cov | shots | xg |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SNGS-021 | Kick-off | 2.42 | 0.61 | 68 | 0.44 | 1.00 | 0.54 | 13.96 | 0.79 | 0.47 | 0 | 0 |
+| SNGS-022 | Foul | 2.47 | 0.48 | 56 | 0.62 | 0.90 | 0.81 | 58.77 | 0.72 | 0.78 | 0 | 0 |
+| SNGS-023 | Offside | 3.05 | 0.52 | 73 | 0.26 | 0.60 | 0.98 | 1.93 | 0.88 | 0.93 | 0 | 0 |
+| SNGS-024 | Clearance | 3.25 | 0.39 | 64 | 0.18 | 1.00 | 0.77 | 22.80 | 0.85 | 0.77 | 1 | 0.01 |
+| SNGS-025 | Corner | 4.00 | 0.50 | 63 | 0.58 | 0.82 | 0.96 | 3.20 | 1.00 | 0.85 | 1 | 0.24 |
+| SNGS-026 | Shots on target | 3.31 | 0.56 | 58 | 0.31 | 0.80 | 0.70 | 5.30 | 0.72 | 1.00 | 1 | 0.01 |
+| SNGS-027 | Direct free-kick | 6.12 | 0.26 | 77 | 0.17 | 0.67 | 0.89 | 712.94 | 0.92 | 0.61 | 4 | 0.03 |
+| SNGS-028 | Shots off target | 2.62 | 0.50 | 70 | 0.33 | 0.67 | 0.82 | 8.41 | 0.55 | 0.73 | 0 | 0 |
+| SNGS-029 | Yellow card | 2.72 | 0.48 | 52 | 0.33 | 0.40 | 0.97 | 5.92 | 0.64 | 0.92 | 1 | 0.01 |
+| SNGS-030 | Direct free-kick | 1.87 | 0.43 | 65 | 0.38 | 0.67 | 0.60 | 24.24 | 1.00 | 1.00 | 1 | 0.26 |
+| **mean** | | 3.18 | 0.47 |  | 0.36 | 0.75 | 0.80 | 85.75 | 0.81 | 0.81 |  |  |
+
+Findings:
+- **Possession: usable.** We report possession on 81% of the frames where SoccerNet has a player on the ball, and the team is right 81% of the time. Hysteresis cut spurious turnovers (SNGS-021: 11 -> 7).
+- **Ball: usually found, but uneven.** Found in 80% of frames. Pixel error is small on most clips (2–24 px). SNGS-022 sometimes follows the wrong object; SNGS-027's 713 px is a calibration failure, not ball detection.
+- **Ball pitch error is mostly calibration error.** Our ball lands on the right pixels, but on SNGS-023 the homography is about 10 m off near the ball. Landmarks there are all on the far side of the frame. SoccerNet's own ball labels are self-consistent (0.1–0.2 m), so this is ours.
+- **Shots: weak.**
+  - The two labelled shot clips: SNGS-026 found a shot but with a near-zero xG (likely the wrong start point); SNGS-028 was missed.
+  - Plausible shots on the corner (SNGS-025, xG 0.24) and a free kick (SNGS-030, xG 0.26).
+  - False shots on SNGS-027 (4, bad calibration clip), SNGS-029 and SNGS-024 (1 each).
+  - xG still uses the hand-set prior.
+- **Attacking direction** now comes from the goal each keeper guards, falling back to the deeper team.
+- **Identity on the 7 clips not used for tuning:** IDF1 mean 0.45 (0.26–0.56), against 0.54 on the tuning clips. Most of the gap is SNGS-027 (0.26), where calibration fails (6.1 m). Excluding it, 0.48. The merge threshold mostly holds.
+- **Calibration outlier:** SNGS-027 (direct free kick, 6.1 m median) drags several metrics down. Check what the camera shows there.
+
+Next:
+1. Fit xG on StatsBomb open data (needs a download).
+2. Fix the shot start point and add a ball-height or arc check for missed shots.
+3. Look into SNGS-027's calibration.
+4. Run the cut test (Identity P0-5).

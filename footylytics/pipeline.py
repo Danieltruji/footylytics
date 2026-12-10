@@ -1,6 +1,6 @@
 """The Perception pipeline: clip -> run folder.
 
-shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON -> identity.
+shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON -> identity -> analytics.
 Identity (footylytics.identity.resolve) stitches tracker fragments by motion and appearance,
 reads jersey numbers, merges by number (also across camera cuts) and names players from a lineup.
 """
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from footylytics.analytics.run import analyze_run
 from footylytics.calib.pitch import HomographySmoother, apply, fit_homography
 from footylytics.detect.detector import Detector
 from footylytics.identity import embed as emb_mod
@@ -175,6 +176,8 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     ids = resolve_run(folder, lineup)   # fragments -> one id per player, with number and name
     log(f"identity: {ids['fragments']} tracker fragments -> {ids['identities']} players, "
         f"{ids['numbered']} with a jersey number, {ids['named']} named")
+    an = analyze_run(folder)   # possession, events, offside, pressure, pass options, space
+    log(f"analytics: possession in {an['with_possession']}/{an['frames']} frames, events {an['events']}")
     log(f"done: {len(out_frames)} frames in {time.time() - t0:.0f}s, {len(shots)} shots, "
         f"{len(players)} player tracks, calibrated {sum(r.H is not None for r in raw)}/{len(raw)} frames")
     return folder

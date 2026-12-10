@@ -42,6 +42,15 @@ def identify(run: Path, lineup: Path = typer.Option(None, help="Lineup JSON for 
 
 
 @app.command()
+def analyze(run: Path):
+    """Recompute possession, events and per-moment analysis for an existing run."""
+    from footylytics.analytics.run import analyze_run
+
+    r = analyze_run(run)
+    typer.echo(f"{run}: possession in {r['with_possession']}/{r['frames']} frames, events {r['events']}")
+
+
+@app.command()
 def info(run: Path):
     """Summarise a run folder."""
     from footylytics.io.schema import read_manifest

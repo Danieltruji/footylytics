@@ -1,12 +1,12 @@
 # Roadmap
 
-Status key: ✅ done · 🔨 in progress · ⏳ next · 💤 parking lot
+Status key: ✅ done · ⚠️ built, PRD targets not yet met · 🔨 in progress · ⏳ next · 💤 parking lot
 
 | Phase | Days | Status | Items |
 |---|---|---|---|
 | Foundations | 0 | ✅ | PRD, ADRs, repo scaffold, analytics ported from prototype with tests, data downloads |
-| Perception | 1–4 | ✅ | ✅ detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. ⚠️ position error 4–7 m median on SoccerNet vs 2 m target (keypoint model trained on other stadiums) |
-| Identity | 5–6 | 🔨 | Shot segmentation, OSNet galleries, cross-cut relinking, jersey OCR, lineup names |
+| Perception | 1–4 | ✅ | Detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. Pitch model fine-tuned on SoccerNet: calibration error 8.4 m → 2.1 m, end-to-end 2.4 m median (target 2 m, just over) |
+| Identity | 5–6 | ⚠️ | Built: shot segmentation, motion stitching, football re-ID (teammate separation 0.62–0.67 → 0.88–0.95), appearance + number merge, jersey OCR, lineup names. IDF1 0.48–0.61. Not met: P0-5 (cuts untested), P0-6 (naming below 70%). See *Identity: PRD target check* |
 | Analytics | 7–8 | ⏳ | Offside, pressure, pass options, space control, possession events, xG |
 | Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
 
@@ -128,3 +128,20 @@ Findings:
   - Wrong merges can carry a jersey number onto the wrong player (SNGS-023 jersey precision 0.75 -> 0.60).
 - Remaining cap: the detector misses 21–30% of player frames. With about 75% recall, IDF1 can't exceed roughly 0.83 however good identity is.
 - Bug fixed: fingerprinting and jersey reads now always use the raw tracker fragments (`fragments.json`), not stitched ids.
+
+
+## Identity: PRD target check (2026-12-10)
+| PRD requirement | Target | Status | Evidence / gap |
+|---|---|---|---|
+| P0-4 Shot segmentation | every hard cut found; shots labelled wide/close | ⚠️ built, **unverified** | Cut detector and wide/close labelling exist, but every test clip so far (SoccerNet GSR, DFL samples) is one continuous shot. Not yet run on footage with a real cut. |
+| P0-5 Identity across cuts | ≤ 1 id switch per 5 cuts | ❌ **not measured** | Appearance and jersey-number merging are designed to bridge cuts (they need no motion continuity), but there is no clip with cuts to score them on. |
+| P0-6 Names from lineup | ≥ 70% of identities correctly named | ❌ **not met** | Jersey numbers found for 21–63% of players (precision 60–100%), so naming coverage is below target. OCR reads almost nothing under 100 px tall; wide broadcast shots rarely give larger crops. |
+| (no PRD target) Stable ids | — | ⚠️ | IDF1 0.61 / 0.48 / 0.52 on SNGS-021/022/023. Main cap: the detector misses 21–30% of player frames, which limits IDF1 to about 0.83. |
+
+Also open:
+- The appearance-merge threshold (cos ≥ 0.85) was chosen on SNGS-021–023, the same clips it's reported on. It needs confirming on the other 7 held-out clips (SNGS-024–030).
+
+Planned close-out (about half a day, data already on disk):
+1. **Cut test for P0-4/P0-5.** Join two SoccerNet clips from the same match (same players, `game_id` in the labels) to create real cuts. Score ID switches per cut.
+2. **Threshold confirmation.** Run identity on SNGS-024–030 with no re-tuning and report IDF1 and jersey accuracy.
+3. **Jersey coverage (P0-6).** Either try a stronger number recogniser (e.g. PARSeq trained on SoccerNet jersey numbers), or record it as a known limitation in the accuracy report and the case study.

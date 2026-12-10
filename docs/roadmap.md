@@ -7,7 +7,7 @@ Status key: ✅ done · ⚠️ built, PRD targets not yet met · 🔨 in progres
 | Foundations | 0 | ✅ | PRD, ADRs, repo scaffold, analytics ported from prototype with tests, data downloads |
 | Perception | 1–4 | ✅ | Detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. Pitch model fine-tuned on SoccerNet: calibration error 8.4 m → 2.1 m, end-to-end 2.4 m median (target 2 m, just over) |
 | Identity | 5–6 | ⚠️ | Built: shot segmentation, motion stitching, football re-ID (teammate separation 0.62–0.67 → 0.88–0.95), appearance + number merge, jersey OCR, lineup names. IDF1 0.48–0.61. Not met: P0-5 (cuts untested), P0-6 (naming below 70%). See *Identity: PRD target check* |
-| Analytics | 7–8 | 🔨 | Offside, pressure, pass options, space control, possession events, xG |
+| Analytics | 7–8 | ⚠️ | Built: possession (team right 83%), passes/turnovers, offside line, pressure, top-3 pass options, space share, defensive shape, fitted xG, calibration check (good frames 2.25 m). Weak: shot detection (airborne ball). See logs below |
 | Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
 
 ## Parking lot 💤
@@ -181,3 +181,59 @@ Next:
 2. Fix the shot start point and add a ball-height or arc check for missed shots.
 3. Look into SNGS-027's calibration.
 4. Run the cut test (Identity P0-5).
+
+## Calibration check + refinement (2026-12-11)
+Problem: SNGS-027 (6.1 m median). In low, close shots near the goal the keypoint model returns 4+ confident but wrong landmarks, and nothing checked the fit against the picture.
+
+What was added (`footylytics/calib/verify.py`):
+- **Line check.** Project the painted-line template through the homography and measure the distance to white line pixels (top-hat mask + distance transform).
+- **Guarded refinement.** Nudge the homography onto the lines. Keep the result only if the line fit improves by >= 10% and players move < 4 m. Always-refine gave a 2.26 m median, but 10% of frames got worse by > 1 m; the guarded version gives 2.44 m with 1% worse.
+- **Quality grade per frame.** "good" when the line-fit cost is 8–11 px. Below that the template has collapsed (degenerate, 20+ m error); above it, it doesn't sit on the lines.
+- **Product decision:** flag, don't drop. Low-confidence frames keep player dots for the minimap, but get no offside line, pressure or pass options. Dropping them would lose about a third of positions.
+
+| All 10 held-out clips | Player positions | Median error | p90 | Within 2 m |
+|---|---|---|---|---|
+| Frames graded **good** | 23,211 (66%) | **2.25 m** | 6.5 m | 44% |
+| Frames graded low | 11,716 (34%) | 4.31 m | 31.2 m | 18% |
+
+Effects:
+- On SNGS-027, good frames are 3.0 m vs 20.3 m on the frames it flags.
+- Overall median player error went from 3.18 to 3.04 m.
+- `footy recalibrate <clip> <run>` updates existing runs; new runs get the check in the pipeline.
+
+## Shots: known limitation (2026-12-11)
+- **The ball is placed on the pitch assuming it's on the grass.** An airborne ball projects as if far away. SoccerNet's own ball labels jump off the pitch (194 m, 260 m/s) during shots for the same reason. One broadcast camera can't recover ball height.
+- **Changes:**
+  - xG is measured from the shooter's position, not the ball.
+  - Shots are only accepted in well-calibrated frames.
+  - False shots fell (SNGS-029, 030 removed; 027 from 4 to 3).
+  - The one true shot we had caught (SNGS-026) is lost, because its frames grade low.
+- **Status:** shot detection stays the weakest part.
+- **Product answer:** the PRD's analyst correction (P1-4) lets a coach tag a missed shot in the viewer. Model-based event detection stays P2.
+
+## xG fitted (2026-12-11)
+`scripts/train_xg.py`: logistic(distance, angle) on 3,241 non-penalty shots from 120 StatsBomb open-data men's matches, split by match. Saved to `models/xg.json` (committed, a few bytes).
+
+| 660 test shots, unseen matches | Log loss | Brier | AUC |
+|---|---|---|---|
+| Hand-set placeholder | 0.261 | 0.0746 | 0.764 |
+| **Fitted** | **0.253** | **0.0705** | 0.764 |
+| StatsBomb xG (many more features) | 0.230 | 0.0633 | 0.799 |
+
+See ADR 0005. Credits are in the README.
+
+## Analytics: visual check of the overlays (PRD P0-7..P0-9) (2026-12-11)
+Drew the offside line, carrier, pressure and pass options onto real test frames (SNGS-021, 025, 028, 030). Found and fixed two bugs the metrics hadn't shown:
+1. **A pass option pointed at the referee.** The detector labels the referee "player" 94% of the time on SNGS-021, so the team colour clustering put him on a team.
+   - **Fix:** referees are found by football fingerprint. Their look matches neither team: median similarity 0.57 vs 0.84 for players.
+   - The 0.65 cut-off catches 91% of referees and flags 0.7% of players.
+   - Goalkeepers are exempt, since their kit differs too.
+   - Roles are now voted per identity rather than taken per detection.
+2. **Attacking direction flipped on SNGS-028.** A home defender labelled "goalkeeper" in 6 frames was trusted over the real away keeper (22 frames, on the goal line). The fix uses the keeper with the most keeper detections.
+
+After the fixes:
+- Options go to teammates only, with sensible probabilities (89% / 85% open, 18% for a pass through a defender).
+- The line sits on the correct side.
+- Possession team accuracy over 10 clips rose from 0.80 to 0.83.
+
+Caveat: this was a spot check of 4 frames, not the PRD's 20. Repeat it in the viewer during the eval week.

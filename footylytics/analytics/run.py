@@ -4,6 +4,7 @@ Input: frames.json (one id per player after identity) and manifest.json.
 Output:
   analytics.json  one record per calibrated frame:
       pos           smoothed pitch position per player id (raw frame, metres)
+      calib         calibration quality ("good"/"low"); the metrics below are skipped on "low" frames
       poss, carrier team in possession and the player on the ball
       line_x        offside line (raw x) for the defending team, plus ids beyond it
       pressure      nearest defender to the carrier: distance (m) and closing speed (m/s)
@@ -40,16 +41,18 @@ TURNOVER_CONFIRM = 5      # frames an opponent must hold the ball before it coun
 SHOT_SPEED = 12.0         # m/s average ball speed over the shot window
 SHOT_WINDOW = 3           # frames the ball must keep moving fast, in a consistent direction
 SHOT_MAX_DIST = 35.0      # metres from goal where a shot can start
+XG_PATH = Path(__file__).resolve().parents[2] / "models" / "xg.json"
 SHOT_GOAL_MARGIN = 9.0    # metres either side of the goal mouth the ball's line may cross (shots off target)
 
 
-def _smooth_tracks(frames: list[dict]) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], np.ndarray]:
+def _smooth_tracks(frames: list[dict], roles: dict[int, str] | None = None
+                   ) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], np.ndarray]:
     """Per id: smoothed positions (F, 2) and velocities (F, 2), NaN where unseen. Also times (F,)."""
     t = np.array([f["t"] for f in frames])
     raw: dict[int, np.ndarray] = {}
     for k, f in enumerate(frames):
         for d in f["detections"]:
-            if d["xy"] is None or d["role"] == "referee":
+            if d["xy"] is None or (roles or {}).get(d["id"], d["role"]) == "referee":
                 continue
             arr = raw.setdefault(d["id"], np.full((len(frames), 2), np.nan))
             arr[k] = d["xy"]
@@ -73,13 +76,39 @@ def _smooth_tracks(frames: list[dict]) -> tuple[dict[int, np.ndarray], dict[int,
     return pos, vel, t
 
 
-def _side_of(frames: list[dict]) -> dict[int, str]:
-    out = {}
+REF_SHARE = 0.3           # an identity whose detections say "referee" this often is the referee
+GK_MIN = 5                # detections labelled goalkeeper needed to count as a keeper
+
+
+def roles_of(frames: list[dict]) -> dict[int, str]:
+    """Identity -> "referee" | "goalkeeper" | "player", by vote over its detections.
+
+    The detector often calls the referee a player (and the odd defender a keeper), so a single
+    detection's role isn't trusted: a meaningful referee share makes the identity the referee.
+    """
+    counts: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for f in frames:
         for d in f["detections"]:
-            if d["side"] and d["role"] != "referee":
-                out.setdefault(d["id"], d["side"])
+            counts[d["id"]][d["role"]] += 1
+    out = {}
+    for i, c in counts.items():
+        n = sum(c.values())
+        if c["referee"] / n >= REF_SHARE:
+            out[i] = "referee"
+        elif c["goalkeeper"] >= GK_MIN and c["goalkeeper"] / n >= 0.25:
+            out[i] = "goalkeeper"
+        else:
+            out[i] = "player"
     return out
+
+
+def _side_of(frames: list[dict], roles: dict[int, str]) -> dict[int, str]:
+    votes: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for f in frames:
+        for d in f["detections"]:
+            if d["side"] and roles.get(d["id"]) != "referee":
+                votes[d["id"]][d["side"]] += 1
+    return {i: max(v, key=v.get) for i, v in votes.items()}
 
 
 def _possession(frames, pos, t, side_of) -> list[int | None]:
@@ -116,24 +145,27 @@ def _possession(frames, pos, t, side_of) -> list[int | None]:
 
 
 def attack_direction(frames: list[dict], pos: dict, side_of: dict, gk: set) -> int:
-    """+1 if home attacks +x. From the goal each team's keeper guards; falls back to the deeper team."""
-    xs = {"home": [], "away": []}
-    for i in gk:
-        if side_of.get(i) in xs and i in pos:
-            xs[side_of[i]] += [float(np.nanmedian(pos[i][:, 0]))]
-    if xs["home"] or xs["away"]:
-        home_x = np.median(xs["home"]) if xs["home"] else -np.median(xs["away"])
+    """+1 if home attacks +x. From the goal the most convincing keeper guards; else the deeper team."""
+    gk_count: dict[int, int] = defaultdict(int)
+    for f in frames:
+        for d in f["detections"]:
+            if d["role"] == "goalkeeper" and d["id"] in gk:
+                gk_count[d["id"]] += 1
+    keepers = [i for i in sorted(gk, key=lambda i: -gk_count[i]) if side_of.get(i) and i in pos
+               and not np.isnan(np.nanmedian(pos[i][:, 0]))]
+    if keepers:
+        k = keepers[0]
+        x = float(np.nanmedian(pos[k][:, 0]))
+        home_x = x if side_of[k] == "home" else -x
         return 1 if home_x < 0 else -1          # home keeper on the left -> home attacks right (+x)
-    # no keeper seen: each team's deepest outfield player sits nearer the goal it defends
     deep = {}
     for side in ("home", "away"):
         ids = [i for i in pos if side_of.get(i) == side and i not in gk]
         if ids:
             stack = np.stack([pos[i][:, 0] for i in ids])
-            deep[side] = (np.nanmean(np.nanmin(stack, axis=0)), np.nanmean(np.nanmax(stack, axis=0)))
+            deep[side] = float(np.nanmean(np.nanmin(stack, axis=0)))
     if len(deep) == 2:
-        # the home team defends the side where it is deepest relative to the away team
-        return 1 if deep["home"][0] < deep["away"][0] else -1
+        return 1 if deep["home"] < deep["away"] else -1
     return int(frames[0].get("home_attacks", 1)) if frames else 1
 
 
@@ -160,6 +192,8 @@ def _events(frames, poss, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) 
         seg = balls[k - 1:k + W]
         if any(b is None for b in seg) or poss[k - 1] is None or t[k] - last_shot < 3.0:
             continue
+        if any(frames[j].get("calib_quality") == "low" for j in range(k - 1, k + W)):
+            continue                                            # positions unreliable: don't guess a shot
         shooter = poss[k - 1]
         side = side_of.get(shooter)
         d = home_dir[k] if side == "home" else -home_dir[k]
@@ -176,10 +210,14 @@ def _events(frames, poss, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) 
         if pitch.half_l - start[0] > SHOT_MAX_DIST:
             continue
         y_at_goal = start[1] + unit[1] / unit[0] * (pitch.half_l - start[0])
+        # xG from where the shooter stands: steadier than a ball position that may already be in the air
+        sp = pos.get(shooter)
+        origin = sp[k - 1] * d if sp is not None and not np.isnan(sp[k - 1, 0]) else start
         if abs(y_at_goal) > 3.66 + SHOT_GOAL_MARGIN:
             continue
         events.append({"t": float(t[k - 1]), "type": "shot", "from_id": shooter, "to_id": None, "team": side,
-                       "xg": round(float(xg.predict(start[None], pitch)[0]), 3), "xg_model": xg.source,
+                       "xg": round(float(xg.predict(origin[None], pitch)[0]), 3), "xg_model": xg.source,
+                       "xy": np.round(origin * d, 2).tolist(),
                        "on_target_line": bool(abs(y_at_goal) <= 3.66)})
         last_shot = t[k]
     return sorted(events, key=lambda e: e["t"])
@@ -193,11 +231,12 @@ def _oriented(ids, here, vel, k, d):
 
 
 def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None) -> tuple[list[dict], list[dict]]:
-    xg = xg or XGModel.default()
+    xg = xg or XGModel.load(XG_PATH)     # fitted on StatsBomb open data (scripts/train_xg.py); prior if missing
     vsurf = value.analytic(pitch)
-    pos, vel, t = _smooth_tracks(frames)
-    side_of = _side_of(frames)
-    gk = {d["id"] for f in frames for d in f["detections"] if d["role"] == "goalkeeper"}
+    roles = roles_of(frames)
+    pos, vel, t = _smooth_tracks(frames, roles)
+    side_of = _side_of(frames, roles)
+    gk = {i for i, r in roles.items() if r == "goalkeeper"}
     hd = attack_direction(frames, pos, side_of, gk)
     home_dir = np.full(len(frames), hd)
     poss = _possession(frames, pos, t, side_of)
@@ -213,7 +252,9 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
         carrier = poss[k]
         att = side_of.get(carrier) if carrier is not None else None
         rec["carrier"], rec["poss"] = carrier, att
-        if att is None or carrier not in here:
+        rec["calib"] = f.get("calib_quality")
+        # precise metrics only where the calibration passed the line check; positions are still shown
+        if att is None or carrier not in here or f.get("calib_quality") == "low":
             out.append(rec)
             continue
         d = home_dir[k] if att == "home" else -home_dir[k]

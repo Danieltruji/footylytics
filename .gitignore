@@ -15,6 +15,11 @@ runs/
 *.pt
 *.onnx
 
+# Small fitted model files are committed so results are reproducible
+!models/
+models/*
+!models/xg.json
+
 # Published demo runs are committed deliberately from viewer/public/runs (data only unless licensed)
 !viewer/public/runs/
 

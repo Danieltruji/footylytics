@@ -66,3 +66,23 @@ def test_fast_ball_at_goal_is_a_shot_with_xg():
     _, events = analyze(frames)
     shots = [e for e in events if e["type"] == "shot"]
     assert len(shots) == 1 and 0 < shots[0]["xg"] < 1 and shots[0]["from_id"] == 3
+
+
+def test_referee_mislabelled_as_player_is_not_a_teammate():
+    frames = []
+    for k in range(30):
+        ref = p(99, 12, 3, side="home", role="player" if k % 3 else "referee")   # a third of the time: referee
+        frames.append(fr(k, base(k) + [ref], [10.5, 0]))
+    recs, _ = analyze(frames)
+    assert all(o["to"] != 99 for r in recs for o in r.get("options", []))
+
+
+def test_direction_comes_from_the_convincing_keeper():
+    frames = []
+    for k in range(30):
+        dets = base(k)
+        dets[0] = p(1, -10, 0)                                        # home "keeper" now just a player
+        dets.append(p(7, 45, 3, role="goalkeeper" if k == 0 else "player"))   # one stray keeper label, home side
+        frames.append(fr(k, dets, [10.5, 0]))
+    recs, _ = analyze(frames)
+    assert recs[0]["home_attacks"] == 1          # the away keeper (30 labels, x=+50) defends +x

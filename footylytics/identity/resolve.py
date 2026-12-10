@@ -1,5 +1,6 @@
 """Identity resolution for a run: fragments -> one id per player, with number and name.
 
+0. referees: fragments whose fingerprint matches neither team become the referee
 1. relink: stitch tracker fragments by camera-compensated motion (+ appearance tie-break)
 1b. appearance merge: identities with matching football fingerprints, never on screen together
 2. vote:   jersey number per identity from fragment-level OCR reads
@@ -14,12 +15,52 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter, defaultdict
 from pathlib import Path
+
+import numpy as np
 
 from footylytics.identity import jersey
 from footylytics.identity.embed import load as load_emb
 from footylytics.identity.relink import identity_fingerprints, merge_by_appearance, relink
 from footylytics.io.lineup import Lineup, load_lineup
+
+REF_SIMILARITY = 0.65     # fragments this unlike both teams' look are the referee (measured: catches 91%
+                          # of referees, flags 0.7% of players, on the 10 held-out clips)
+
+
+def flag_referees(frames: list[dict], emb: dict[int, np.ndarray]) -> tuple[list[dict], set[int]]:
+    """Mark fragments whose football fingerprint matches neither team as the referee.
+
+    The detector often labels the referee a player, and the colour clustering then puts them
+    on a team. Keepers also look unlike their team, so fragments often labelled goalkeeper are left alone.
+    """
+    size, side, role = Counter(), defaultdict(Counter), defaultdict(Counter)
+    for f in frames:
+        for d in f["detections"]:
+            size[d["id"]] += 1
+            role[d["id"]][d["role"]] += 1
+            if d["side"]:
+                side[d["id"]][d["side"]] += 1
+    team = {k: v.most_common(1)[0][0] for k, v in side.items()}
+    cand = [k for k in emb if team.get(k) and role[k]["goalkeeper"] < 0.25 * size[k]]
+    if len({team[k] for k in cand}) < 2:
+        return frames, set()
+    cent = {}
+    for _ in range(2):          # robust team centroids: second pass drops the obvious outliers (referees)
+        for s in ("home", "away"):
+            ks = [k for k in cand if team[k] == s and (s not in cent or float(emb[k] @ cent[s]) >= REF_SIMILARITY)]
+            v = sum(emb[k] * size[k] for k in ks)
+            cent[s] = v / (np.linalg.norm(v) + 1e-9)
+    refs = {k for k in cand if max(float(emb[k] @ cent["home"]), float(emb[k] @ cent["away"])) < REF_SIMILARITY}
+    if not refs:
+        return frames, refs
+    out = []
+    for f in frames:
+        f2 = dict(f)
+        f2["detections"] = [{**d, "role": "referee", "side": None} if d["id"] in refs else d for d in f["detections"]]
+        out.append(f2)
+    return out, refs
 
 
 def resolve_run(folder: str | Path, lineup: str | Path | Lineup | None = None) -> dict:
@@ -32,6 +73,7 @@ def resolve_run(folder: str | Path, lineup: str | Path | Lineup | None = None) -
     n_frag = len({d["id"] for f in frames for d in f["detections"]})
 
     emb = load_emb(folder)
+    frames, refs = flag_referees(frames, emb)
     stitched, new_of = relink(frames, emb=emb)
     # appearance merge: long gaps and camera cuts, where motion can't link fragments
     stitched, app_remap = merge_by_appearance(stitched, identity_fingerprints(frames, new_of, emb))
@@ -61,6 +103,6 @@ def resolve_run(folder: str | Path, lineup: str | Path | Lineup | None = None) -
     if lu:
         m["home"], m["away"] = lu.home, lu.away
     (folder / "manifest.json").write_text(json.dumps(m, indent=2))
-    return {"fragments": n_frag, "identities": len(players),
+    return {"fragments": n_frag, "referee_fragments": len(refs), "identities": len(players),
             "numbered": sum(p["number"] is not None for p in players),
             "named": sum(p["name"] is not None for p in players)}

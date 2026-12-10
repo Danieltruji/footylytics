@@ -1,0 +1,6 @@
+{
+  "intercept": -1.1734991625894022,
+  "w_dist": -0.09993462209250138,
+  "w_angle": 0.962651254721723,
+  "source": "logistic(distance, angle) fitted on 2581 StatsBomb open-data shots"
+}

@@ -1,0 +1,22 @@
+{
+  "matches": 120,
+  "train_shots": 2581,
+  "test_shots": 660,
+  "goal_rate": 0.105,
+  "test_log_loss": 0.2527,
+  "test_log_loss_constant_rate": 0.2831,
+  "test_brier": 0.0705,
+  "test_auc": 0.764,
+  "prior_auc": 0.764,
+  "statsbomb_xg_auc": 0.799,
+  "corr_with_statsbomb_xg": 0.728,
+  "sum_xg_vs_goals_test": [
+    72.7,
+    53
+  ],
+  "coefficients": {
+    "intercept": -1.1735,
+    "distance": -0.0999,
+    "angle": 0.9627
+  }
+}

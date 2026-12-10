@@ -298,3 +298,40 @@ The true line is rebuilt from SoccerNet positions (second-last defender incl. ke
 - **The ceiling is not the footage.** 91% of real players appear ≥ 120 px tall at some point (83% for ≥ 10% of their frames).
 - **The bottleneck is the reader.** EasyOCR reads only about 1 in 4 large crops, and we read at most every 0.5 s per fragment.
 - **Next lever:** a stronger scene-text recogniser (e.g. PARSeq), plus more reads on large crops. Needs a download, so pending approval.
+
+## Diagnosis: why jersey naming is low (P0-6), 2026-12-11
+Method: diagnosing-bugs. First a feedback loop, then falsifiable hypotheses, one probe each.
+
+**Feedback loop:** `eval/jersey_funnel.py`. It follows every labelled real player through the jersey pipeline using saved artifacts only. It takes about 3 s, is deterministic, and exits non-zero while correctly-named < 70%. It's the regression check for any fix.
+
+| Stage (157 real players, 10 clips) | Players | Share |
+|---|---|---|
+| Detected | 157 | 100% |
+| Crop ≥ 100 px | 153 | 97% |
+| OCR attempted (scheduler replayed) | 153 | 97% |
+| **OCR returned any number** | **82** | **52%** (leak A: 71 players) |
+| Read correctly at least once | 67 | 43% |
+| Main identity numbered | 60 | 38% |
+| **Correctly named** | **45** | **29%** (leak B: 22 more) |
+
+Hypotheses and verdicts:
+
+| # | Hypothesis | Test | Verdict |
+|---|---|---|---|
+| 1 | Attempts land on the player's smallest crops | Failed players: largest attempted 140 px vs largest available 148 px | ❌ mostly false. But failed players are smaller overall (116 vs 129 px median) and get half the attempts (13 vs 28). |
+| 2 | Number not visible when we look (facing the camera or side-on) | Contact sheet of the 24 failed players at their best crop | ✅ the largest cause (~15/24) |
+| 3 | The OCR window cuts the number | Same sheet: the window covers visible numbers | ❌ false |
+| 4 | EasyOCR can't read clearly visible numbers | ~7/24 failed best crops show legible back numbers (11, 14, 17) | ✅ significant. Only 8% of all attempts give a correct read. |
+| 4b | EasyOCR's text *detector* is the blocker | Recognition-only on 300 real attempts | ❌ false. It reads 3x more but only 7% correct (vs 86%). The recogniser itself can't read jersey digits at this size. |
+| 5 | Correct reads land on a non-main identity | Leak B breakdown (23 players): 13 only on other identities, 6 outvoted by wrong reads, 4 too little vote | ✅ identity fragmentation is the main part of leak B |
+| 5b | Fix 5 by merging look-alike, non-overlapping identities into a numbered one | A/B with the funnel at thresholds 0.85/0.80/0.75 | ❌ 45 -> 46 named, no real effect. Reverted. |
+
+Conclusions:
+- **Three independent causes:**
+  1. Numbers aren't visible in most attempted frames (largest).
+  2. EasyOCR misses visible numbers.
+  3. Identity fragmentation strands correct reads.
+- **A stronger recogniser (PARSeq) addresses only cause 2.** Estimate: about 29% -> about 40% correctly named, not 70%.
+- **Cause 1 needs more, better-timed reads:** read more often on large crops, and prefer moments when the player's back is turned.
+- **Cause 3 is the general identity limit** (see P0-5).
+- **No regression test was added.** The funnel is the check, and no fix landed. Cleanup: probe scripts lived in the scratch folder; no debug code is left in the repo.

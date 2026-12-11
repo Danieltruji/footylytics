@@ -19,8 +19,9 @@ import numpy as np
 
 MIN_H = 100              # pixels: smaller crops are unreadable at broadcast resolution
 MIN_READ_CONF = 0.3
-READ_EVERY_S = 0.5       # at most one read per fragment per half second
-MAX_READS = 30           # per fragment
+READ_EVERY_S = 0.16      # read a large crop about every other processed frame: numbers are only legible
+                         # in the moments a player's back is turned (diagnosis: 29% -> 36% correctly named)
+MAX_READS = 120          # per fragment
 MIN_VOTE = 0.8           # summed confidence needed to accept a number
 MIN_SHARE = 0.6          # winning number's share of the identity's votes
 
@@ -35,10 +36,8 @@ class JerseyReader:
         """Best (number, confidence) read from the shirt area of one player box, or None."""
         import cv2
 
-        x1, y1, x2, y2 = (int(v) for v in box)
-        h = y2 - y1
-        crop = frame_bgr[max(y1 + int(0.15 * h), 0): y1 + int(0.6 * h), max(x1, 0): max(x2, 0)]
-        if crop.size == 0:
+        crop = shirt_window(frame_bgr, box)
+        if crop is None:
             return None
         crop = cv2.resize(crop, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
         res = [(t, float(c)) for _, t, c in self.reader.readtext(crop, allowlist="0123456789", detail=1)
@@ -49,17 +48,26 @@ class JerseyReader:
         return (int(t), c) if c >= MIN_READ_CONF else None
 
 
+def shirt_window(frame_bgr: np.ndarray, box) -> np.ndarray | None:
+    """The shirt area where numbers sit: 15-60% down the box, full box width."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    h = y2 - y1
+    crop = frame_bgr[max(y1 + int(0.15 * h), 0): y1 + int(0.6 * h), max(x1, 0): max(x2, 0)]
+    return crop if crop.size else None
+
+
 class ReadScheduler:
     """Decides which detections are worth an OCR call (large, not read recently, under the cap)."""
 
-    def __init__(self):
+    def __init__(self, every_s: float = READ_EVERY_S, max_reads: int = MAX_READS, min_h: float = MIN_H):
+        self.every_s, self.max_reads, self.min_h = every_s, max_reads, min_h
         self.last: dict[int, float] = {}
         self.count: dict[int, int] = defaultdict(int)
 
     def wants(self, frag_id: int, t: float, box) -> bool:
-        if box[3] - box[1] < MIN_H or self.count[frag_id] >= MAX_READS:
+        if box[3] - box[1] < self.min_h or self.count[frag_id] >= self.max_reads:
             return False
-        if t - self.last.get(frag_id, -1e9) < READ_EVERY_S:
+        if t - self.last.get(frag_id, -1e9) < self.every_s:
             return False
         self.last[frag_id] = t
         self.count[frag_id] += 1
@@ -132,15 +140,21 @@ def merge_by_number(frames: list[dict], numbers: dict[int, tuple[int, float]]) -
     return out, remap
 
 
-def read_run(clip: str | Path, folder: str | Path, log=print) -> list[dict]:
-    """OCR jersey numbers for an existing run (fragment ids as in frames.json), from its clip."""
+def read_run(clip: str | Path, folder: str | Path, every_s: float = READ_EVERY_S, max_reads: int = MAX_READS,
+             min_h: float = MIN_H, out_name: str = "jersey_reads.json", log=print) -> list[dict]:
+    """OCR jersey numbers for an existing run (fragment ids as in fragments.json), from its clip.
+
+    The schedule mirrors the pipeline (class "player" only); every_s / max_reads / min_h let you try
+    other schedules, and out_name keeps a variant beside the run's own reads for comparison.
+    """
     from footylytics.ingest.reader import open_clip
 
     src = Path(folder) / "fragments.json"          # raw tracker fragments, if identity has already run
     if not src.exists():
         src = Path(folder) / "frames.json"
     frames = {f["i"]: f for f in json.loads(src.read_text())}
-    reader, sched, reads = JerseyReader(), ReadScheduler(), []
+    ocr = JerseyReader()
+    sched, reads = ReadScheduler(every_s, max_reads, min_h), []
     _, imgs = open_clip(clip)
     last = max(frames)
     for i, img in enumerate(imgs):
@@ -149,11 +163,12 @@ def read_run(clip: str | Path, folder: str | Path, log=print) -> list[dict]:
         f = frames.get(i)
         if f is None:
             continue
-        for d in f["detections"]:
-            if d["role"] == "player" and sched.wants(d["id"], f["t"], d["box"]):
-                r = reader(img, d["box"])
-                if r:
-                    reads.append({"id": d["id"], "t": f["t"], "number": r[0], "conf": round(r[1], 3)})
-    save_reads(folder, reads)
-    log(f"jersey reads: {len(reads)} from {sum(sched.count.values())} OCR calls")
+        todo = [d for d in f["detections"] if d["role"] == "player" and sched.wants(d["id"], f["t"], d["box"])]
+        for d in todo:
+            r = ocr(img, d["box"])
+            if r:
+                reads.append({"id": d["id"], "t": f["t"], "number": r[0], "conf": round(r[1], 3)})
+    (Path(folder) / out_name).write_text(json.dumps(reads))
+    attempts = sum(sched.count.values())
+    log(f"jersey reads (every {every_s}s, max {max_reads}): {len(reads)} from {attempts} attempts")
     return reads

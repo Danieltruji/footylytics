@@ -1,0 +1,25 @@
+{
+  "gap_2s": {
+    "players": 144,
+    "kept": 66,
+    "switch": 78,
+    "wrong": 16,
+    "cuts": 10
+  },
+  "gap_5s": {
+    "players": 131,
+    "kept": 57,
+    "switch": 74,
+    "wrong": 13,
+    "cuts": 10
+  },
+  "join": {
+    "players": 98,
+    "kept": 37,
+    "switch": 61,
+    "wrong": 22,
+    "cuts": 8,
+    "found": 8,
+    "false_cuts": 0
+  }
+}

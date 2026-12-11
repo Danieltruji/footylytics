@@ -1,13 +1,13 @@
 # Roadmap
 
-Status key: ✅ done · 🔨 in progress · ⏳ next · 💤 parking lot
+Status key: ✅ done · ⚠️ built, PRD targets not yet met · 🔨 in progress · ⏳ next · 💤 parking lot
 
 | Phase | Days | Status | Items |
 |---|---|---|---|
 | Foundations | 0 | ✅ | PRD, ADRs, repo scaffold, analytics ported from prototype with tests, data downloads |
-| Perception | 1–4 | ✅ | ✅ detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. ⚠️ position error 4–7 m median on SoccerNet vs 2 m target (keypoint model trained on other stadiums) |
-| Identity | 5–6 | 🔨 | Shot segmentation, OSNet galleries, cross-cut relinking, jersey OCR, lineup names |
-| Analytics | 7–8 | ⏳ | Offside, pressure, pass options, space control, possession events, xG |
+| Perception | 1–4 | ✅ | Detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. Pitch model fine-tuned on SoccerNet: calibration error 8.4 m → 2.1 m, end-to-end 2.4 m median (target 2 m, just over) |
+| Identity | 5–6 | ⚠️ | Built: shot segmentation, motion stitching, football re-ID (teammate separation 0.62–0.67 → 0.88–0.95), appearance + number merge, jersey OCR, lineup names. IDF1 0.48–0.61. Not met: P0-5 (cuts untested), P0-6 (naming below 70%). See *Identity: PRD target check* |
+| Analytics | 7–8 | ⚠️ | Built: possession (team right 83%), passes/turnovers, offside line, pressure, top-3 pass options, space share, defensive shape, fitted xG, calibration check (good frames 2.25 m). Weak: shot detection (airborne ball). See logs below |
 | Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
 
 ## Parking lot 💤
@@ -128,3 +128,231 @@ Findings:
   - Wrong merges can carry a jersey number onto the wrong player (SNGS-023 jersey precision 0.75 -> 0.60).
 - Remaining cap: the detector misses 21–30% of player frames. With about 75% recall, IDF1 can't exceed roughly 0.83 however good identity is.
 - Bug fixed: fingerprinting and jersey reads now always use the raw tracker fragments (`fragments.json`), not stitched ids.
+
+
+## Identity: PRD target check (2026-12-10)
+| PRD requirement | Target | Status | Evidence / gap |
+|---|---|---|---|
+| P0-4 Shot segmentation | every hard cut found; shots labelled wide/close | ✅ **met** (8/8 cuts, 0 false; see Open items round 1) | Cut detector and wide/close labelling exist, but every test clip so far (SoccerNet GSR, DFL samples) is one continuous shot. Not yet run on footage with a real cut. |
+| P0-5 Identity across cuts | ≤ 1 id switch per 5 cuts | ❌ **measured, not met**: about 7.5 switches per cut, the same as with no cut (see Open items round 1) | Appearance and jersey-number merging are designed to bridge cuts (they need no motion continuity), but there is no clip with cuts to score them on. |
+| P0-6 Names from lineup | ≥ 70% of identities correctly named | ❌ **best effort 36%** (from 29%; diagnosed: visibility + fragmentation, PARSeq rejected) | Jersey numbers found for 21–63% of players (precision 60–100%), so naming coverage is below target. OCR reads almost nothing under 100 px tall; wide broadcast shots rarely give larger crops. |
+| (no PRD target) Stable ids | — | ⚠️ | IDF1 0.61 / 0.48 / 0.52 on SNGS-021/022/023. Main cap: the detector misses 21–30% of player frames, which limits IDF1 to about 0.83. |
+
+Also open:
+- The appearance-merge threshold (cos ≥ 0.85) was chosen on SNGS-021–023, the same clips it's reported on. It needs confirming on the other 7 held-out clips (SNGS-024–030).
+
+Planned close-out (about half a day, data already on disk):
+1. **Cut test for P0-4/P0-5.** Join two SoccerNet clips from the same match (same players, `game_id` in the labels) to create real cuts. Score ID switches per cut.
+2. **Threshold confirmation.** Run identity on SNGS-024–030 with no re-tuning and report IDF1 and jersey accuracy.
+3. **Jersey coverage (P0-6).** Either try a stronger number recogniser (e.g. PARSeq trained on SoccerNet jersey numbers), or record it as a known limitation in the accuracy report and the case study.
+
+## Analytics log: all 10 held-out clips (2026-12-10)
+Produced by `eval/all.py`. Players' pitch error is end-to-end (detection + calibration). Ball px error is measured in the image after mapping our ball back through our own homography, so a broken calibration shows up here too.
+
+| clip | action | pos_med_m | idf1 | ids | jersey_cov | jersey_prec | ball_found | ball_px | poss_team_acc | poss_cov | shots | xg |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SNGS-021 | Kick-off | 2.42 | 0.61 | 68 | 0.44 | 1.00 | 0.54 | 13.96 | 0.79 | 0.47 | 0 | 0 |
+| SNGS-022 | Foul | 2.47 | 0.48 | 56 | 0.62 | 0.90 | 0.81 | 58.77 | 0.72 | 0.78 | 0 | 0 |
+| SNGS-023 | Offside | 3.05 | 0.52 | 73 | 0.26 | 0.60 | 0.98 | 1.93 | 0.88 | 0.93 | 0 | 0 |
+| SNGS-024 | Clearance | 3.25 | 0.39 | 64 | 0.18 | 1.00 | 0.77 | 22.80 | 0.85 | 0.77 | 1 | 0.01 |
+| SNGS-025 | Corner | 4.00 | 0.50 | 63 | 0.58 | 0.82 | 0.96 | 3.20 | 1.00 | 0.85 | 1 | 0.24 |
+| SNGS-026 | Shots on target | 3.31 | 0.56 | 58 | 0.31 | 0.80 | 0.70 | 5.30 | 0.72 | 1.00 | 1 | 0.01 |
+| SNGS-027 | Direct free-kick | 6.12 | 0.26 | 77 | 0.17 | 0.67 | 0.89 | 712.94 | 0.92 | 0.61 | 4 | 0.03 |
+| SNGS-028 | Shots off target | 2.62 | 0.50 | 70 | 0.33 | 0.67 | 0.82 | 8.41 | 0.55 | 0.73 | 0 | 0 |
+| SNGS-029 | Yellow card | 2.72 | 0.48 | 52 | 0.33 | 0.40 | 0.97 | 5.92 | 0.64 | 0.92 | 1 | 0.01 |
+| SNGS-030 | Direct free-kick | 1.87 | 0.43 | 65 | 0.38 | 0.67 | 0.60 | 24.24 | 1.00 | 1.00 | 1 | 0.26 |
+| **mean** | | 3.18 | 0.47 |  | 0.36 | 0.75 | 0.80 | 85.75 | 0.81 | 0.81 |  |  |
+
+Findings:
+- **Possession: usable.** We report possession on 81% of the frames where SoccerNet has a player on the ball, and the team is right 81% of the time. Hysteresis cut spurious turnovers (SNGS-021: 11 -> 7).
+- **Ball: usually found, but uneven.** Found in 80% of frames. Pixel error is small on most clips (2–24 px). SNGS-022 sometimes follows the wrong object; SNGS-027's 713 px is a calibration failure, not ball detection.
+- **Ball pitch error is mostly calibration error.** Our ball lands on the right pixels, but on SNGS-023 the homography is about 10 m off near the ball. Landmarks there are all on the far side of the frame. SoccerNet's own ball labels are self-consistent (0.1–0.2 m), so this is ours.
+- **Shots: weak.**
+  - The two labelled shot clips: SNGS-026 found a shot but with a near-zero xG (likely the wrong start point); SNGS-028 was missed.
+  - Plausible shots on the corner (SNGS-025, xG 0.24) and a free kick (SNGS-030, xG 0.26).
+  - False shots on SNGS-027 (4, bad calibration clip), SNGS-029 and SNGS-024 (1 each).
+  - xG still uses the hand-set prior.
+- **Attacking direction** now comes from the goal each keeper guards, falling back to the deeper team.
+- **Identity on the 7 clips not used for tuning:** IDF1 mean 0.45 (0.26–0.56), against 0.54 on the tuning clips. Most of the gap is SNGS-027 (0.26), where calibration fails (6.1 m). Excluding it, 0.48. The merge threshold mostly holds.
+- **Calibration outlier:** SNGS-027 (direct free kick, 6.1 m median) drags several metrics down. Check what the camera shows there.
+
+Next:
+1. Fit xG on StatsBomb open data (needs a download).
+2. Fix the shot start point and add a ball-height or arc check for missed shots.
+3. Look into SNGS-027's calibration.
+4. Run the cut test (Identity P0-5).
+
+## Calibration check + refinement (2026-12-11)
+Problem: SNGS-027 (6.1 m median). In low, close shots near the goal the keypoint model returns 4+ confident but wrong landmarks, and nothing checked the fit against the picture.
+
+What was added (`footylytics/calib/verify.py`):
+- **Line check.** Project the painted-line template through the homography and measure the distance to white line pixels (top-hat mask + distance transform).
+- **Guarded refinement.** Nudge the homography onto the lines. Keep the result only if the line fit improves by >= 10% and players move < 4 m. Always-refine gave a 2.26 m median, but 10% of frames got worse by > 1 m; the guarded version gives 2.44 m with 1% worse.
+- **Quality grade per frame.** "good" when the line-fit cost is 8–11 px. Below that the template has collapsed (degenerate, 20+ m error); above it, it doesn't sit on the lines.
+- **Product decision:** flag, don't drop. Low-confidence frames keep player dots for the minimap, but get no offside line, pressure or pass options. Dropping them would lose about a third of positions.
+
+| All 10 held-out clips | Player positions | Median error | p90 | Within 2 m |
+|---|---|---|---|---|
+| Frames graded **good** | 23,211 (66%) | **2.25 m** | 6.5 m | 44% |
+| Frames graded low | 11,716 (34%) | 4.31 m | 31.2 m | 18% |
+
+Effects:
+- On SNGS-027, good frames are 3.0 m vs 20.3 m on the frames it flags.
+- Overall median player error went from 3.18 to 3.04 m.
+- `footy recalibrate <clip> <run>` updates existing runs; new runs get the check in the pipeline.
+
+## Shots: known limitation (2026-12-11)
+- **The ball is placed on the pitch assuming it's on the grass.** An airborne ball projects as if far away. SoccerNet's own ball labels jump off the pitch (194 m, 260 m/s) during shots for the same reason. One broadcast camera can't recover ball height.
+- **Changes:**
+  - xG is measured from the shooter's position, not the ball.
+  - Shots are only accepted in well-calibrated frames.
+  - False shots fell (SNGS-029, 030 removed; 027 from 4 to 3).
+  - The one true shot we had caught (SNGS-026) is lost, because its frames grade low.
+- **Status:** shot detection stays the weakest part.
+- **Product answer:** the PRD's analyst correction (P1-4) lets a coach tag a missed shot in the viewer. Model-based event detection stays P2.
+
+## xG fitted (2026-12-11)
+`scripts/train_xg.py`: logistic(distance, angle) on 3,241 non-penalty shots from 120 StatsBomb open-data men's matches, split by match. Saved to `models/xg.json` (committed, a few bytes).
+
+| 660 test shots, unseen matches | Log loss | Brier | AUC |
+|---|---|---|---|
+| Hand-set placeholder | 0.261 | 0.0746 | 0.764 |
+| **Fitted** | **0.253** | **0.0705** | 0.764 |
+| StatsBomb xG (many more features) | 0.230 | 0.0633 | 0.799 |
+
+See ADR 0005. Credits are in the README.
+
+## Analytics: visual check of the overlays (PRD P0-7..P0-9) (2026-12-11)
+Drew the offside line, carrier, pressure and pass options onto real test frames (SNGS-021, 025, 028, 030). Found and fixed two bugs the metrics hadn't shown:
+1. **A pass option pointed at the referee.** The detector labels the referee "player" 94% of the time on SNGS-021, so the team colour clustering put him on a team.
+   - **Fix:** referees are found by football fingerprint. Their look matches neither team: median similarity 0.57 vs 0.84 for players.
+   - The 0.65 cut-off catches 91% of referees and flags 0.7% of players.
+   - Goalkeepers are exempt, since their kit differs too.
+   - Roles are now voted per identity rather than taken per detection.
+2. **Attacking direction flipped on SNGS-028.** A home defender labelled "goalkeeper" in 6 frames was trusted over the real away keeper (22 frames, on the goal line). The fix uses the keeper with the most keeper detections.
+
+After the fixes:
+- Options go to teammates only, with sensible probabilities (89% / 85% open, 18% for a pass through a defender).
+- The line sits on the correct side.
+- Possession team accuracy over 10 clips rose from 0.80 to 0.83.
+
+Caveat: this was a spot check of 4 frames, not the PRD's 20. Repeat it in the viewer during the eval week.
+
+## Open items, round 1 (2026-12-11)
+
+### P0-4 Cut detection: ✅ met on available data
+- **Built the test.** `eval/cut_test.py` joins clips of the same match and half into runs with real cuts (8 joins).
+- **Original detector:** colour histogram only. Found **0/8** same-camera cuts, because colours barely change.
+- **Fix: a structural cue.** Mean grey-level change on a 64x36 thumbnail.
+  - Normal play peaks at 8.6 over 7,500 frames, fast pans included.
+  - Cuts measure 14–31.
+  - A cut needs change > 12 and > 4x the recent typical change.
+- **Result: 8/8 cuts found, 0 false cuts** over 7,500 frames of continuous play plus 400 frames around the joins.
+
+### P0-5 Identity across cuts: ❌ target not met, and the cut is not the cause
+| Scenario | Players on both sides | Kept same ID | Switches per cut | Wrong carry-overs |
+|---|---|---|---|---|
+| No cut (control: same 15 s mark, untouched runs) | 144 | 38% | 8.9 | 31 |
+| Close-up gap 2 s (fragments split, fingerprints recomputed) | 144 | 46% | 7.8 | 16 |
+| Close-up gap 5 s | 131 | 44% | 7.4 | 13 |
+| Join, minutes apart (stress test, positions not continuous) | 98 | 38% | 7.6 | 22 |
+
+- **Identity across a cut is no worse than across the same stretch without one.** The cut handling (appearance + numbers) works. The limit is general identity stability in crowded play:
+  - long runs of missed detections (36–56 frames on a corner);
+  - wrong merges between players close together.
+- **The appearance-merge threshold isn't the lever.** Sweeping 0.85 -> 0.65 moved "kept" from only 38% to 42%, while wrong merges rose from 31 to 49.
+- **Reaching ≤ 0.2 switches per cut needs a stronger detector/tracker.** That's research-level work, beyond scope.
+- **Product answer:** analyst correction (P1-4), where a coach fixes an ID in the viewer. Recommend promoting it to P0 for the viewer.
+
+### Attacking direction: corrected
+- **Measured against SoccerNet.** Keeper-based direction (introduced earlier) was wrong on **4/10** clips. Keepers get mislabelled or assigned to the wrong team in crowded set pieces.
+- **New rule:** the team whose outfield players sit further left on average defends the left goal. **Right on 9/10.**
+- **When the two teams' average depths are within 2 m** (both packed in one box, e.g. a corner), the direction is marked **not sure**. Then no offside line, defensive shape, value gained or shots are produced; pressure, completion chance and space share stay.
+- Of the 10 clips, 2 are "not sure". SNGS-025 (corner) would have been wrong; SNGS-030 right.
+
+### P0-7 Offside line: ✅ met, with documented outliers (`eval/offside.py`)
+The true line is rebuilt from SoccerNet positions (second-last defender incl. keeper, or the ball if further forward, never in own half).
+
+| Over 502 frames with a drawn line | |
+|---|---|
+| Median line error | **1.06 m** |
+| Within 1 m / 2 m | 48% / 68% |
+| Offside-position agreement (2,277 attacker checks) | **93%** |
+| Lines drawn on the wrong end | **0** (the direction gate) |
+
+- **20-frame visual check:** 11/20 within 2 m. The rest are mostly close.
+- **Outliers (~9% > 10 m)** are not caused by possession errors or ball labels (checked). They come from positions: a missed second-last defender, or weak calibration (SNGS-027).
+
+### Law 11 (IFAB) compliance
+- **Offside position:** opponent's half (halfway is onside), ahead of the ball, ahead of the second-last opponent; level is onside. All three were already implemented and are now unit-tested.
+- **Judged at the moment of the pass, offence only if involved.** Pass events now carry `offside`:
+  - True if the receiver was in an offside position when the pass was played (receiving it is involvement);
+  - False if onside;
+  - None if there was no trusted line within 0.25 s.
+- **Standing beyond the line is never labelled an offence.**
+- **Result on 46 passes:** 1 offside, 21 onside, 24 unknown (no trusted positions at that moment).
+- **SNGS-023 (labelled "Offside", at 24.3 s):** we register a turnover at 24.7 s, not an offside pass. Possession and team reading at that instant need work.
+
+### P0-6 Jersey naming: ❌ not met (about 30% correctly named vs 70% target)
+- **Vote thresholds only trade coverage for precision.** Correctly named stays 30–32% at every setting.
+- **The ceiling is not the footage.** 91% of real players appear ≥ 120 px tall at some point (83% for ≥ 10% of their frames).
+- **The bottleneck is the reader.** EasyOCR reads only about 1 in 4 large crops, and we read at most every 0.5 s per fragment.
+- **Next lever:** a stronger scene-text recogniser (e.g. PARSeq), plus more reads on large crops. Needs a download, so pending approval.
+
+## Diagnosis: why jersey naming is low (P0-6), 2026-12-11
+Method: diagnosing-bugs. First a feedback loop, then falsifiable hypotheses, one probe each.
+
+**Feedback loop:** `eval/jersey_funnel.py`. It follows every labelled real player through the jersey pipeline using saved artifacts only. It takes about 3 s, is deterministic, and exits non-zero while correctly-named < 70%. It's the regression check for any fix.
+
+| Stage (157 real players, 10 clips) | Players | Share |
+|---|---|---|
+| Detected | 157 | 100% |
+| Crop ≥ 100 px | 153 | 97% |
+| OCR attempted (scheduler replayed) | 153 | 97% |
+| **OCR returned any number** | **82** | **52%** (leak A: 71 players) |
+| Read correctly at least once | 67 | 43% |
+| Main identity numbered | 60 | 38% |
+| **Correctly named** | **45** | **29%** (leak B: 22 more) |
+
+Hypotheses and verdicts:
+
+| # | Hypothesis | Test | Verdict |
+|---|---|---|---|
+| 1 | Attempts land on the player's smallest crops | Failed players: largest attempted 140 px vs largest available 148 px | ❌ mostly false. But failed players are smaller overall (116 vs 129 px median) and get half the attempts (13 vs 28). |
+| 2 | Number not visible when we look (facing the camera or side-on) | Contact sheet of the 24 failed players at their best crop | ✅ the largest cause (~15/24) |
+| 3 | The OCR window cuts the number | Same sheet: the window covers visible numbers | ❌ false |
+| 4 | EasyOCR can't read clearly visible numbers | ~7/24 failed best crops show legible back numbers (11, 14, 17) | ✅ significant. Only 8% of all attempts give a correct read. |
+| 4b | EasyOCR's text *detector* is the blocker | Recognition-only on 300 real attempts | ❌ false. It reads 3x more but only 7% correct (vs 86%). The recogniser itself can't read jersey digits at this size. |
+| 5 | Correct reads land on a non-main identity | Leak B breakdown (23 players): 13 only on other identities, 6 outvoted by wrong reads, 4 too little vote | ✅ identity fragmentation is the main part of leak B |
+| 5b | Fix 5 by merging look-alike, non-overlapping identities into a numbered one | A/B with the funnel at thresholds 0.85/0.80/0.75 | ❌ 45 -> 46 named, no real effect. Reverted. |
+
+Conclusions:
+- **Three independent causes:**
+  1. Numbers aren't visible in most attempted frames (largest).
+  2. EasyOCR misses visible numbers.
+  3. Identity fragmentation strands correct reads.
+- **A stronger recogniser (PARSeq) addresses only cause 2.** Estimate: about 29% -> about 40% correctly named, not 70%.
+- **Cause 1 needs more, better-timed reads:** read more often on large crops, and prefer moments when the player's back is turned.
+- **Cause 3 is the general identity limit** (see P0-5).
+- **No regression test was added.** The funnel is the check, and no fix landed. Cleanup: probe scripts lived in the scratch folder; no debug code is left in the repo.
+
+### Jersey fixes tested against the funnel (2026-12-12)
+| Variant (10 clips, 157 labelled players) | OCR reads | Players read | Read correctly | **Correctly named** | IDF1 |
+|---|---|---|---|---|---|
+| Baseline: EasyOCR, every 0.5 s, max 30 per fragment | 405 | 82 | 67 | 45 (29%) | 0.482 |
+| **Adopted: EasyOCR, every 0.16 s, max 120** | 1,251 | 103 | 82 | **56 (36%)** | 0.482 |
+
+- **PARSeq (official `baudm/parseq`) was tested and rejected.** On the same 300 real attempts:
+  - whole shirt window: 1% correct per attempt;
+  - tight centre crop: 2%;
+  - EasyOCR's detector followed by PARSeq: 5%;
+  - EasyOCR alone: 8%.
+- **Key finding:** EasyOCR's detector finds any text in only **31/300** attempts. Once found, both readers read it almost perfectly (PARSeq 14/14, EasyOCR 86%). So recognition isn't the limit; visibility is (cause 1). PARSeq code and its extra packages were removed. Its weights (98 MB) remain in `models/torchhub/`, gitignored, and can be deleted.
+- **Denser reads catch the moments a player's back is turned.** That's +11 players named, number precision 75% -> 80%, no change to IDF1 or any other metric. The cost is about 2.5x OCR attempts, roughly +1 min per 30 s clip, still within the 15 min per minute budget.
+- `read_run` now takes a schedule (`every_s`, `max_reads`, `min_h`) and an output name, so future schedules can be compared with the funnel without re-detection.
+
+**P0-6 status: best effort 36% correctly named (target 70%).** What's left is set by:
+- **Number visibility:** most frames show a player's front or side.
+- **Identity fragmentation:** correct reads stranded on non-main identities (13 players).
+
+The product answer is the viewer's correction tool: a coach picks a player's name once, and it applies to the whole identity (PRD P1-4, recommended for P0).

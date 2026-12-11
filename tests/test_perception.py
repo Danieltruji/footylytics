@@ -55,3 +55,17 @@ def test_team_vote_and_goalkeepers():
     assert vote({1: [0, 0, 1], 2: [1, 1]}) == {1: 0, 2: 1}
     team_xy = {0: [np.array([-20.0, 0])], 1: [np.array([15.0, 0])]}
     assert assign_goalkeepers({7: np.array([-48.0, 2]), 8: np.array([49.0, -1])}, team_xy) == {7: 0, 8: 1}
+
+
+def test_cut_detector_catches_same_camera_cut_but_not_a_pan():
+    cv2 = pytest.importorskip("cv2")
+    from footylytics.ingest.shots import CutDetector
+
+    rng = np.random.default_rng(0)
+    blobs = (rng.random((18, 60, 3)) * 255).astype(np.uint8)
+    scene = cv2.resize(blobs, (1200, 360), interpolation=cv2.INTER_CUBIC)   # large high-contrast shapes
+    other = np.ascontiguousarray(scene[:, ::-1])                       # same colours, different layout
+    det = CutDetector()
+    pan = [det(np.ascontiguousarray(scene[:, x:x + 640])) for x in range(0, 200, 4)]   # slow pan: no cuts
+    assert not any(pan)
+    assert det(np.ascontiguousarray(other[:, 300:940]))               # jump to a different view: a cut

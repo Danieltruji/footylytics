@@ -1,6 +1,6 @@
 """The Perception pipeline: clip -> run folder.
 
-shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON -> identity.
+shots -> detect -> track -> teams -> calibrate (wide shots) -> pitch coordinates -> run JSON -> identity -> analytics.
 Identity (footylytics.identity.resolve) stitches tracker fragments by motion and appearance,
 reads jersey numbers, merges by number (also across camera cuts) and names players from a lineup.
 """
@@ -13,7 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
+from footylytics.analytics.run import analyze_run
 from footylytics.calib.pitch import HomographySmoother, apply, fit_homography
+from footylytics.calib.verify import check as check_calibration
 from footylytics.detect.detector import Detector
 from footylytics.identity import embed as emb_mod
 from footylytics.identity import jersey
@@ -38,6 +40,8 @@ class _Raw:
     cls: np.ndarray
     H: np.ndarray | None
     ball_px: np.ndarray | None
+    quality: str | None = None
+    line_cost: float | None = None
     feats: dict = field(default_factory=dict)   # global id -> shirt feature (sampled frames only)
 
 
@@ -77,10 +81,13 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
             H = smoother.update(fit_homography(d.kp_xy, d.kp_conf, image_size=(info.width, info.height)))
         else:
             H = smoother.current
+        quality = cost = None
+        if H is not None:   # refine against painted lines (guarded) and grade the calibration
+            H, quality, cost = check_calibration(H, img)
         boxes, tids, cls = tracker.update(d.boxes, d.conf, d.cls)
         gids = shot * ID_STRIDE + tids
         ball_px = None if d.ball is None else np.array([(d.ball[0] + d.ball[2]) / 2, (d.ball[1] + d.ball[3]) / 2])
-        r = _Raw(i, shot, gids, boxes, cls, H, ball_px)
+        r = _Raw(i, shot, gids, boxes, cls, H, ball_px, quality, cost)
         n += 1
         if n % FEATURE_EVERY == 0:
             for g, b, c in zip(gids, boxes, cls, strict=True):
@@ -162,7 +169,8 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
         out_frames.append(Frame(i=r.i, t=round(r.i / info.fps, 3), shot=r.shot, shot_type=shot_type[r.shot],
                                 home_attacks=1, detections=dets,
                                 ball=None if ball[i] is None else np.round(ball[i], 2).tolist(),
-                                homography=None if r.H is None else (r.H / r.H[2, 2]).tolist()))  # full precision
+                                homography=None if r.H is None else (r.H / r.H[2, 2]).tolist(),  # full precision
+                                calib_quality=r.quality, line_cost=r.line_cost))
     players = [Player(id=g, side=s, number=None, name=None, provisional=True) for g, s in seen.items() if s]
     manifest = RunManifest(name=name, source=source, has_video=has_video, fps=info.fps,
                            width=info.width, height=info.height, n_frames=len(out_frames),
@@ -175,6 +183,8 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     ids = resolve_run(folder, lineup)   # fragments -> one id per player, with number and name
     log(f"identity: {ids['fragments']} tracker fragments -> {ids['identities']} players, "
         f"{ids['numbered']} with a jersey number, {ids['named']} named")
+    an = analyze_run(folder)   # possession, events, offside, pressure, pass options, space
+    log(f"analytics: possession in {an['with_possession']}/{an['frames']} frames, events {an['events']}")
     log(f"done: {len(out_frames)} frames in {time.time() - t0:.0f}s, {len(shots)} shots, "
         f"{len(players)} player tracks, calibrated {sum(r.H is not None for r in raw)}/{len(raw)} frames")
     return folder

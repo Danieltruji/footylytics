@@ -1,0 +1,338 @@
+"""Turn a run's tracking into the coaching numbers: possession, events and per-moment analysis.
+
+Input: frames.json (one id per player after identity) and manifest.json.
+Output:
+  analytics.json  one record per calibrated frame:
+      pos           smoothed pitch position per player id (raw frame, metres)
+      calib         calibration quality ("good"/"low"); the metrics below are skipped on "low" frames
+      poss, carrier team in possession and the player on the ball
+      line_x        offside line (raw x) for the defending team, plus ids in an offside *position* ("beyond");
+                    per Law 11 that is not an offence by itself: see the "offside" flag on pass events
+      pressure      nearest defender to the carrier: distance (m) and closing speed (m/s)
+      options       the carrier's top pass options: completion probability and value gained
+      space_home    share of the pitch the home team controls (pitch control)
+      shape         defending block: width x depth, back line distance from goal, players goal-side of the ball
+      carrier_speed m/s
+  events.json     passes, turnovers and shots (with xG) for the timeline. Passes carry "offside":
+                  True if the receiver was in an offside position when the pass was played (an offence,
+                  since receiving it is involvement), False if onside, None if no trusted line then
+
+Positions jitter about a metre frame to frame (homography noise), so every player's
+track is smoothed before velocities, pressure and pass options are computed. Ball
+positions are noisy too; possession uses a generous radius plus hysteresis so it
+does not flicker. Orientation: each frame says which way home attacks (home_attacks).
+"""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from footylytics.analytics import offside, pass_options, pressure, value
+from footylytics.analytics.geometry import Pitch
+from footylytics.analytics.pitch_control import pitch_control, space_share
+from footylytics.analytics.xg import XGModel
+
+SMOOTH_S = 0.4            # seconds: centred moving-average window for positions
+MAX_SPEED = 9.0           # m/s cap on player velocity
+POSS_RADIUS = 2.0         # metres: ball this close counts as controlled (generous: noisy ball)
+POSS_HOLD_S = 0.5         # keep the last possessor this long when the ball is lost
+POSS_CONFIRM = 3          # frames a new teammate must hold the ball before possession changes
+TURNOVER_CONFIRM = 5      # frames an opponent must hold the ball before it counts as a turnover
+SHOT_SPEED = 12.0         # m/s average ball speed over the shot window
+SHOT_WINDOW = 3           # frames the ball must keep moving fast, in a consistent direction
+SHOT_MAX_DIST = 35.0      # metres from goal where a shot can start
+XG_PATH = Path(__file__).resolve().parents[2] / "models" / "xg.json"
+SHOT_GOAL_MARGIN = 9.0    # metres either side of the goal mouth the ball's line may cross (shots off target)
+
+
+def _smooth_tracks(frames: list[dict], roles: dict[int, str] | None = None
+                   ) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], np.ndarray]:
+    """Per id: smoothed positions (F, 2) and velocities (F, 2), NaN where unseen. Also times (F,)."""
+    t = np.array([f["t"] for f in frames])
+    raw: dict[int, np.ndarray] = {}
+    for k, f in enumerate(frames):
+        for d in f["detections"]:
+            if d["xy"] is None or (roles or {}).get(d["id"], d["role"]) == "referee":
+                continue
+            arr = raw.setdefault(d["id"], np.full((len(frames), 2), np.nan))
+            arr[k] = d["xy"]
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.08
+    half = max(int(round(SMOOTH_S / dt / 2)), 1)
+    pos, vel = {}, {}
+    for i, a in raw.items():
+        ok = ~np.isnan(a[:, 0])
+        s = np.full_like(a, np.nan)
+        for k in np.flatnonzero(ok):
+            lo, hi = max(k - half, 0), min(k + half + 1, len(a))
+            w = a[lo:hi][ok[lo:hi]]
+            s[k] = w.mean(axis=0)
+        v = np.full_like(a, np.nan)
+        idx = np.flatnonzero(ok)
+        if len(idx) >= 2:
+            g = np.gradient(s[idx], t[idx], axis=0)
+            sp = np.linalg.norm(g, axis=1, keepdims=True)
+            v[idx] = g * np.minimum(1.0, MAX_SPEED / np.maximum(sp, 1e-6))
+        pos[i], vel[i] = s, v
+    return pos, vel, t
+
+
+REF_SHARE = 0.3           # an identity whose detections say "referee" this often is the referee
+GK_MIN = 5                # detections labelled goalkeeper needed to count as a keeper
+
+
+def roles_of(frames: list[dict]) -> dict[int, str]:
+    """Identity -> "referee" | "goalkeeper" | "player", by vote over its detections.
+
+    The detector often calls the referee a player (and the odd defender a keeper), so a single
+    detection's role isn't trusted: a meaningful referee share makes the identity the referee.
+    """
+    counts: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for f in frames:
+        for d in f["detections"]:
+            counts[d["id"]][d["role"]] += 1
+    out = {}
+    for i, c in counts.items():
+        n = sum(c.values())
+        if c["referee"] / n >= REF_SHARE:
+            out[i] = "referee"
+        elif c["goalkeeper"] >= GK_MIN and c["goalkeeper"] / n >= 0.25:
+            out[i] = "goalkeeper"
+        else:
+            out[i] = "player"
+    return out
+
+
+def _side_of(frames: list[dict], roles: dict[int, str]) -> dict[int, str]:
+    votes: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for f in frames:
+        for d in f["detections"]:
+            if d["side"] and roles.get(d["id"]) != "referee":
+                votes[d["id"]][d["side"]] += 1
+    return {i: max(v, key=v.get) for i, v in votes.items()}
+
+
+def _possession(frames, pos, t, side_of) -> list[int | None]:
+    """Possessor per frame, with hysteresis: a new holder must keep the ball for a few frames,
+    longer if they are on the other team (so a ball skimming past an opponent isn't a turnover)."""
+    out: list[int | None] = []
+    cur, cand, streak, last_seen = None, None, 0, -1e9
+    for k, f in enumerate(frames):
+        ball = None if f["ball"] is None else np.asarray(f["ball"], float)
+        near = None
+        if ball is not None:
+            best = POSS_RADIUS
+            for i, p in pos.items():
+                if not np.isnan(p[k, 0]):
+                    d = float(np.linalg.norm(p[k] - ball))
+                    if d <= best:
+                        best, near = d, i
+        if near is not None:
+            last_seen = t[k]
+            if cur is None:
+                cur, cand, streak = near, None, 0
+            elif near == cur:
+                cand, streak = None, 0
+            else:
+                streak = streak + 1 if near == cand else 1
+                cand = near
+                need = POSS_CONFIRM if side_of.get(near) == side_of.get(cur) else TURNOVER_CONFIRM
+                if streak >= need:
+                    cur, cand, streak = near, None, 0
+        elif t[k] - last_seen > POSS_HOLD_S:
+            cur = None
+        out.append(cur)
+    return out
+
+
+OFFSIDE_WINDOW_S = 0.25   # judge a pass's offside on the nearest trusted frame within this time of the pass
+DIRECTION_SURE_M = 2.0    # teams' average depths must differ by this much to trust the direction
+
+
+def attack_direction(frames: list[dict], pos: dict, side_of: dict, gk: set) -> tuple[int, bool]:
+    """(+1 if home attacks +x, confident?).
+
+    The team whose outfield players sit further left on average defends the left goal: the
+    defending side is usually between the attackers and its own goal. Right on 9 of 10 held-out
+    clips. Keeper positions were tried and dropped: keepers are often assigned to the wrong team in
+    crowded set pieces, and trusting them flipped 4 of 10 clips. When both teams pack the same box
+    (a corner) their depths are nearly equal, so the direction is reported as not confident.
+    """
+    mean_x = {}
+    for side in ("home", "away"):
+        xs = [pos[i][:, 0] for i in pos if side_of.get(i) == side and i not in gk]
+        if xs:
+            mean_x[side] = float(np.nanmean(np.concatenate(xs)))
+    if len(mean_x) < 2:
+        return (int(frames[0].get("home_attacks", 1)) if frames else 1), False
+    gap = mean_x["away"] - mean_x["home"]
+    return (1 if gap > 0 else -1), abs(gap) >= DIRECTION_SURE_M
+
+
+def _events(frames, poss, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) -> list[dict]:
+    events = []
+    prev, prev_k = None, None
+    for k, who in enumerate(poss):
+        if who is not None and prev is not None and who != prev:
+            kind = "pass" if side_of.get(who) == side_of.get(prev) else "turnover"
+            a, b = pos[prev][prev_k], pos[who][k]
+            ev = {"t": float(t[prev_k]), "type": kind, "from_id": prev, "to_id": who, "team": side_of.get(prev)}
+            if not (np.isnan(a[0]) or np.isnan(b[0])):
+                d = home_dir[prev_k] if side_of.get(prev) == "home" else -home_dir[prev_k]
+                ev["length_m"] = round(float(np.linalg.norm(b - a)), 1)
+                ev["forward_m"] = round(float((b[0] - a[0]) * d), 1)
+            events.append(ev)
+        if who is not None:
+            prev, prev_k = who, k
+    # shots: fast, sustained, consistent ball motion from within range, aimed at the goal mouth
+    balls = [None if f["ball"] is None else np.asarray(f["ball"], float) for f in frames]
+    last_shot = -1e9
+    W = SHOT_WINDOW
+    for k in range(1, len(frames) - W):
+        seg = balls[k - 1:k + W]
+        if any(b is None for b in seg) or poss[k - 1] is None or t[k] - last_shot < 3.0:
+            continue
+        if any(frames[j].get("calib_quality") == "low" for j in range(k - 1, k + W)):
+            continue                                            # positions unreliable: don't guess a shot
+        shooter = poss[k - 1]
+        side = side_of.get(shooter)
+        d = home_dir[k] if side == "home" else -home_dir[k]
+        o = np.array(seg) * d                                   # oriented: the shooter attacks +x
+        steps = np.diff(o, axis=0)
+        span = max(t[k + W - 1] - t[k - 1], 1e-3)
+        travel = o[-1] - o[0]
+        if np.linalg.norm(travel) / span < SHOT_SPEED or travel[0] <= 0:
+            continue
+        unit = travel / np.linalg.norm(travel)
+        if np.min(steps @ unit / np.maximum(np.linalg.norm(steps, axis=1), 1e-6)) < 0.8:
+            continue                                            # direction jumps: detector switched objects
+        start = o[0]
+        if pitch.half_l - start[0] > SHOT_MAX_DIST:
+            continue
+        y_at_goal = start[1] + unit[1] / unit[0] * (pitch.half_l - start[0])
+        # xG from where the shooter stands: steadier than a ball position that may already be in the air
+        sp = pos.get(shooter)
+        origin = sp[k - 1] * d if sp is not None and not np.isnan(sp[k - 1, 0]) else start
+        if abs(y_at_goal) > 3.66 + SHOT_GOAL_MARGIN:
+            continue
+        events.append({"t": float(t[k - 1]), "type": "shot", "from_id": shooter, "to_id": None, "team": side,
+                       "xg": round(float(xg.predict(origin[None], pitch)[0]), 3), "xg_model": xg.source,
+                       "xy": np.round(origin * d, 2).tolist(),
+                       "on_target_line": bool(abs(y_at_goal) <= 3.66)})
+        last_shot = t[k]
+    return sorted(events, key=lambda e: e["t"])
+
+
+def _oriented(ids, here, vel, k, d):
+    """Positions and velocities of `ids` at frame k, flipped so the team in possession attacks +x."""
+    if not ids:
+        return np.zeros((0, 2)), np.zeros((0, 2))
+    return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
+
+
+def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None) -> tuple[list[dict], list[dict]]:
+    xg = xg or XGModel.load(XG_PATH)     # fitted on StatsBomb open data (scripts/train_xg.py); prior if missing
+    vsurf = value.analytic(pitch)
+    roles = roles_of(frames)
+    pos, vel, t = _smooth_tracks(frames, roles)
+    side_of = _side_of(frames, roles)
+    gk = {i for i, r in roles.items() if r == "goalkeeper"}
+    hd, sure = attack_direction(frames, pos, side_of, gk)
+    home_dir = np.full(len(frames), hd)
+    poss = _possession(frames, pos, t, side_of)
+    events = _events(frames, poss, side_of, pos, t, home_dir, xg, pitch)
+    if not sure:   # without a trusted direction, shots and forward metres can't be judged
+        events = [{k: v for k, v in e.items() if k != "forward_m"} for e in events if e["type"] != "shot"]
+
+    out = []
+    for k, f in enumerate(frames):
+        if f.get("homography") is None:
+            continue
+        here = {i: p[k] for i, p in pos.items() if not np.isnan(p[k, 0])}
+        rec = {"i": f["i"], "t": f["t"], "home_attacks": int(home_dir[k]), "direction_sure": sure,
+               "pos": {str(i): np.round(p, 2).tolist() for i, p in here.items()}}
+        carrier = poss[k]
+        att = side_of.get(carrier) if carrier is not None else None
+        rec["carrier"], rec["poss"] = carrier, att
+        rec["calib"] = f.get("calib_quality")
+        # precise metrics only where the calibration passed the line check; positions are still shown
+        if att is None or carrier not in here or f.get("calib_quality") == "low":
+            out.append(rec)
+            continue
+        d = home_dir[k] if att == "home" else -home_dir[k]
+        mates = [i for i in here if side_of.get(i) == att]
+        opp = [i for i in here if side_of.get(i) and side_of.get(i) != att]
+        others = [i for i in mates if i != carrier]
+        Pm, Vm = _oriented(mates, here, vel, k, d)
+        Po, Vo = _oriented(opp, here, vel, k, d)
+        Pn, Vn = _oriented(others, here, vel, k, d)
+        ball = np.asarray(f["ball"], float) * d if f["ball"] is not None else here[carrier] * d
+        car = here[carrier] * d
+
+        # offside line of the defending team, and attackers beyond it
+        line = offside.offside_line_x(Po, ball_x=float(ball[0])) if len(opp) >= 2 and sure else None
+        if line is not None:
+            beyond = offside.offside_attackers(Pm, line)
+            rec["line_x"] = round(float(line * d), 2)
+            rec["beyond"] = [i for i, b in zip(mates, beyond, strict=True) if b and i != carrier]
+        # pressure on the carrier
+        pr = pressure.pressure_on_ball(car, Po, Vo) if opp else None
+        if pr:
+            rec["pressure"] = {"id": opp[pr["defender_index"]], "dist": round(pr["distance_m"], 1),
+                               "closing": round(pr["closing_mps"], 1)}
+        # pass options
+        if others and opp:
+            opts = pass_options.rank_options(car, Pn, Vn, list(range(len(others))), Po, Vo, vsurf, pitch, top=None)
+            if not sure:   # value gained and forward progress depend on direction: rank by completion only
+                opts = [{k: v for k, v in o.items() if k not in ("value_gain", "expected_gain", "forward_m")}
+                        for o in sorted(opts, key=lambda o: -o["p_complete"])]
+            rec["options"] = [{**o, "to": others[o["to"]]} for o in opts[:3]]
+        # space: pitch control, reported as the home team's share
+        if mates and opp:
+            p_att, _, _ = pitch_control(Pm, Vm, Po, Vo, pitch)
+            share = space_share(p_att)
+            rec["space_home"] = round(share if att == "home" else 1 - share, 3)
+        # defensive shape (outfield players of the defending team)
+        out_def = [i for i in opp if i not in gk]
+        if len(out_def) >= 4 and sure:
+            q, _ = _oriented(out_def, here, vel, k, d)
+            rec["shape"] = {"width": round(float(np.ptp(q[:, 1])), 1), "depth": round(float(np.ptp(q[:, 0])), 1),
+                            "line_from_goal": round(float(pitch.half_l - q[:, 0].max()), 1),
+                            "goal_side": int((q[:, 0] > ball[0]).sum())}
+        v = vel[carrier][k]
+        if not np.isnan(v[0]):
+            rec["carrier_speed"] = round(float(np.linalg.norm(v)), 1)
+        out.append(rec)
+    # Law 11: offside is judged at the moment a teammate plays the ball. A pass whose receiver was
+    # in an offside position at that moment, and who then receives it (involvement), is an offside offence.
+    # Standing beyond the line at other times is not an offence and is never labelled one.
+    lined = [r for r in out if r.get("line_x") is not None]
+    for e in events:
+        if e["type"] != "pass":
+            continue
+        # the pass frame itself, else the nearest frame with a trusted line within OFFSIDE_WINDOW_S
+        near = [r for r in lined if abs(r["t"] - e["t"]) <= OFFSIDE_WINDOW_S and r.get("poss") == e["team"]]
+        if not near:
+            e["offside"] = None                     # no trusted line around the moment of the pass
+            continue
+        r = min(near, key=lambda r: abs(r["t"] - e["t"]))
+        e["offside"] = e["to_id"] in r.get("beyond", [])
+        e["offside_judged_at"] = r["t"]
+    return out, events
+
+
+def analyze_run(folder: str | Path) -> dict:
+    folder = Path(folder)
+    frames = json.loads((folder / "frames.json").read_text())
+    m = json.loads((folder / "manifest.json").read_text())
+    pitch = Pitch(*m.get("pitch", [105.0, 68.0]))
+    recs, events = analyze(frames, pitch)
+    (folder / "analytics.json").write_text(json.dumps(recs, separators=(",", ":")))
+    (folder / "events.json").write_text(json.dumps(events, separators=(",", ":")))
+    kinds = defaultdict(int)
+    for e in events:
+        kinds[e["type"]] += 1
+    return {"frames": len(recs), "with_possession": sum(r.get("poss") is not None for r in recs),
+            "events": dict(kinds), "home_attacks": recs[0].get("home_attacks") if recs else None}

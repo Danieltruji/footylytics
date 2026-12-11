@@ -43,6 +43,8 @@ class Frame:
     detections: list[Detection] = field(default_factory=list)
     ball: list[float] | None = None  # pitch metres
     homography: list[list[float]] | None = None  # 3x3 pixel -> pitch, for back-projecting overlays
+    calib_quality: str | None = None  # "good" or "low" (line-fit check, footylytics.calib.verify); None = uncalibrated
+    line_cost: float | None = None    # mean truncated distance (px) from the projected line template to painted lines
 
 
 @dataclass

@@ -59,6 +59,36 @@ def analyze(run: Path):
 
 
 @app.command()
+def publish(run: Path, clip: Path = typer.Option(None, help="Clip (video or frame folder), needed with --video"),
+            video: bool = typer.Option(False, help="Include an mp4 (local preview; mp4s are gitignored, ADR 0002)")):
+    """Copy a run into the viewer (viewer/public/runs/<name>) and update the run index."""
+    from footylytics.publish import publish as do_publish
+
+    out = do_publish(run, clip, video)
+    typer.echo(f"published {run} -> {out}" + (" (with video)" if video else " (data only)"))
+
+
+@app.command()
+def correct(run: Path, corrections: Path):
+    """Apply analyst corrections exported from the viewer, then redo identity and analysis."""
+    import json
+    import shutil
+
+    from footylytics.analytics.run import analyze_run
+    from footylytics.identity.resolve import resolve_run
+
+    c = json.loads(corrections.read_text())
+    if c.get("run") not in (None, run.name):
+        raise typer.BadParameter(f"corrections are for run {c.get('run')!r}, not {run.name!r}")
+    shutil.copy(corrections, run / "corrections.json")
+    r = resolve_run(run)
+    a = analyze_run(run)
+    n = len(c.get("players", {})) + len(c.get("merges", {})) + len(c.get("referees", []))
+    typer.echo(f"{run}: applied {n} corrections -> {r['identities']} players ({r['named']} named); "
+               f"events {a['events']}")
+
+
+@app.command()
 def info(run: Path):
     """Summarise a run folder."""
     from footylytics.io.schema import read_manifest

@@ -1,0 +1,404 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T04:37:02+00:00",
+  "title": "Design System: Footylytics",
+  "extensions": {
+    "colorMeta": {
+      "turf": {
+        "role": "neutral",
+        "displayName": "Turf",
+        "canonical": "#050a07",
+        "tonalRamp": [
+          "#1f2d25",
+          "#31543f",
+          "#3f7e58",
+          "#52a372",
+          "#74b98f",
+          "#99ccad",
+          "#c5ddcf",
+          "#f0f5f2"
+        ]
+      },
+      "turf-1": {
+        "role": "neutral",
+        "displayName": "Turf 1",
+        "canonical": "#0c1712",
+        "tonalRamp": [
+          "#202d27",
+          "#325344",
+          "#417c61",
+          "#54a17e",
+          "#76b799",
+          "#9acbb5",
+          "#c6ddd2",
+          "#f0f4f2"
+        ]
+      },
+      "turf-2": {
+        "role": "neutral",
+        "displayName": "Turf 2",
+        "canonical": "#12211a",
+        "tonalRamp": [
+          "#202c27",
+          "#335243",
+          "#437a60",
+          "#569e7d",
+          "#78b598",
+          "#9cc9b4",
+          "#c6dcd2",
+          "#f0f4f2"
+        ]
+      },
+      "turf-3": {
+        "role": "neutral",
+        "displayName": "Turf 3",
+        "canonical": "#1e2d25",
+        "tonalRamp": [
+          "#222a26",
+          "#384d42",
+          "#4b715d",
+          "#629379",
+          "#82ab95",
+          "#a3c2b1",
+          "#cad8d1",
+          "#f1f4f2"
+        ]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Chalk",
+        "canonical": "#f2f4ee",
+        "tonalRamp": [
+          "#282b22",
+          "#464e37",
+          "#65734a",
+          "#839560",
+          "#9ead80",
+          "#b8c3a2",
+          "#d4d9c9",
+          "#f3f4f1"
+        ]
+      },
+      "chalk-2": {
+        "role": "neutral",
+        "displayName": "Chalk 2",
+        "canonical": "#b7c2b9",
+        "tonalRamp": [
+          "#252825",
+          "#3e4740",
+          "#576659",
+          "#708574",
+          "#8e9f91",
+          "#acb9ae",
+          "#ced4cf",
+          "#f2f3f2"
+        ]
+      },
+      "chalk-3": {
+        "role": "neutral",
+        "displayName": "Chalk 3",
+        "canonical": "#8a998d",
+        "tonalRamp": [
+          "#252825",
+          "#3f4640",
+          "#58655a",
+          "#728375",
+          "#8f9e92",
+          "#adb8af",
+          "#cfd4d0",
+          "#f2f3f2"
+        ]
+      },
+      "seam": {
+        "role": "neutral",
+        "displayName": "Seam",
+        "canonical": "rgba(242, 244, 238, 0.14)",
+        "tonalRamp": [
+          "#282b22",
+          "#464e37",
+          "#65734a",
+          "#839560",
+          "#9ead80",
+          "#b8c3a2",
+          "#d4d9c9",
+          "#f3f4f1"
+        ]
+      },
+      "seam-2": {
+        "role": "neutral",
+        "displayName": "Seam 2",
+        "canonical": "rgba(242, 244, 238, 0.3)",
+        "tonalRamp": [
+          "#282b22",
+          "#464e37",
+          "#65734a",
+          "#839560",
+          "#9ead80",
+          "#b8c3a2",
+          "#d4d9c9",
+          "#f3f4f1"
+        ]
+      },
+      "sodium-amber": {
+        "role": "primary",
+        "displayName": "Sodium Amber",
+        "canonical": "#ffb547",
+        "tonalRamp": [
+          "#3b2a11",
+          "#774d0d",
+          "#bd7100",
+          "#f59200",
+          "#ffab2e",
+          "#ffc166",
+          "#f6d8ac",
+          "#f9f4eb"
+        ]
+      },
+      "press-orange": {
+        "role": "secondary",
+        "displayName": "Press Orange",
+        "canonical": "#ff7a45",
+        "tonalRamp": [
+          "#3b1d11",
+          "#772b0d",
+          "#bd3600",
+          "#f54600",
+          "#ff692e",
+          "#ff9266",
+          "#f6c1ac",
+          "#f9efeb"
+        ]
+      },
+      "home-red": {
+        "role": "secondary",
+        "displayName": "Home Red",
+        "canonical": "#ff4d63",
+        "tonalRamp": [
+          "#3b1116",
+          "#770d1a",
+          "#bd0017",
+          "#f5001e",
+          "#ff2e48",
+          "#ff6679",
+          "#f6acb5",
+          "#f9ebed"
+        ]
+      },
+      "away-teal": {
+        "role": "secondary",
+        "displayName": "Away Teal",
+        "canonical": "#35d0c0",
+        "tonalRamp": [
+          "#193331",
+          "#21635d",
+          "#24998d",
+          "#2ec7b7",
+          "#55d8ca",
+          "#83e2d8",
+          "#bae8e3",
+          "#eef7f6"
+        ]
+      },
+      "warn-red": {
+        "role": "secondary",
+        "displayName": "Warn Red",
+        "canonical": "#ff5a6a",
+        "tonalRamp": [
+          "#3b1115",
+          "#770d18",
+          "#bd0012",
+          "#f50018",
+          "#ff2e42",
+          "#ff6675",
+          "#f6acb4",
+          "#f9ebed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "The wordmark only."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Stat values; wide and tabular so they hold still during playback."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Player drawer name."
+      },
+      "name": {
+        "displayName": "Name",
+        "purpose": "Carrier name in the on-the-ball cell."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text and inputs."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons, pills, section heads."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Stat, field, map and event labels: ground signage."
+      }
+    },
+    "shadows": [
+      {
+        "name": "offside-halo",
+        "value": "0 1px 3px rgba(0,0,0,0.55)",
+        "purpose": "Canvas only: legibility halo under the offside line on footage. Not an interface elevation."
+      }
+    ],
+    "motion": [
+      {
+        "name": "line-marker",
+        "value": "240ms cubic-bezier-equivalent ease-out (1-(1-p)^3)",
+        "purpose": "Offside line and pass options draw on when the ball changes hands; static under reduced motion."
+      },
+      {
+        "name": "ease-out-expo",
+        "value": "200ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Tactical map chevron fold; none under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "fold",
+        "value": "1180px"
+      },
+      {
+        "name": "map-open",
+        "value": "950px"
+      },
+      {
+        "name": "stack",
+        "value": "820px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default square signage plate for actions such as Export and Undo.",
+      "html": "<button class=\"ds-btn\">Undo</button>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-btn{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;border:1px solid var(--seam-2);background:var(--turf-2);color:var(--chalk);padding:7px 12px;font-size:12px;font-weight:700;border-radius:0;cursor:pointer;} .ds-btn:hover{border-color:var(--chalk);} .ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px;} .ds-btn:active{background:var(--turf-1);} .ds-btn:disabled{opacity:0.45;cursor:not-allowed;}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Chalk plate for the one committing action, e.g. saving a correction.",
+      "html": "<button class=\"ds-btn-primary\">Save for every frame</button>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-btn-primary{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;border:1px solid var(--chalk);background:var(--chalk);color:var(--turf);padding:7px 12px;font-size:12px;font-weight:700;border-radius:0;cursor:pointer;} .ds-btn-primary:hover{background:#fff;} .ds-btn-primary:focus-visible{outline:2px solid var(--amber);outline-offset:2px;} .ds-btn-primary:active{background:var(--chalk-2);}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive identity change, e.g. Mark as referee.",
+      "html": "<button class=\"ds-btn-danger\">Mark as referee</button>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-btn-danger{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;border:1px solid rgba(255,90,106,0.55);background:transparent;color:var(--bad);padding:7px 12px;font-size:12px;font-weight:700;border-radius:0;cursor:pointer;} .ds-btn-danger:hover{border-color:var(--bad);} .ds-btn-danger:focus-visible{outline:2px solid var(--amber);outline-offset:2px;} .ds-btn-danger:active{background:rgba(255,90,106,0.1);}"
+    },
+    {
+      "name": "Layer Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Toggle for overlay layers and playback speed; pressed state fills turf 2.",
+      "html": "<div class=\"ds-row\"><button class=\"ds-pill\" aria-pressed=\"true\">Offside line</button><button class=\"ds-pill\" aria-pressed=\"false\">Names</button></div>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-row{display:flex;gap:6px;background:var(--turf-1);padding:12px;} .ds-pill{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;border:1px solid var(--seam-2);background:transparent;color:var(--chalk-2);padding:6px 10px;font-size:12px;font-weight:700;border-radius:0;cursor:pointer;} .ds-pill:hover{color:var(--chalk);border-color:var(--chalk-2);} .ds-pill[aria-pressed=\"true\"]{color:var(--chalk);border-color:var(--chalk);background:var(--turf-2);} .ds-pill:focus-visible{outline:2px solid var(--amber);outline-offset:2px;} .ds-pill:active{background:var(--turf-2);}"
+    },
+    {
+      "name": "Play Button",
+      "kind": "button",
+      "refersTo": "icon-button-play",
+      "description": "38px square transport control with the amber live accent.",
+      "html": "<button class=\"ds-play\" aria-label=\"Play\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4.5 2.8v10.4L13 8z\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linejoin=\"round\"/></svg></button>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-play{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--amber);background:var(--turf-2);color:var(--amber);border-radius:0;cursor:pointer;} .ds-play svg{width:16px;height:16px;} .ds-play:hover{background:var(--turf-3);} .ds-play:focus-visible{outline:2px solid var(--amber);outline-offset:2px;} .ds-play:active{background:var(--turf-1);}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Labelled text input in the correction tool.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-n\">Name</label><input id=\"ds-n\" placeholder=\"Player name\"></div>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-field{display:grid;gap:4px;background:var(--turf-1);padding:12px;font-family:var(--font);} .ds-field label{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;font-size:11px;font-weight:600;color:var(--chalk-3);} .ds-field input{font-family:var(--font);background:var(--turf-2);border:1px solid var(--seam-2);color:var(--chalk);padding:8px 10px;font-size:14px;border-radius:0;caret-color:var(--amber);} .ds-field input::placeholder{color:var(--chalk-3);} .ds-field input:hover{border-color:var(--chalk-2);} .ds-field input:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}"
+    },
+    {
+      "name": "Stat Cell",
+      "kind": "card",
+      "refersTo": "stat-cell",
+      "description": "Docked readout cell: signage label over a wide tabular figure, split by chalk seams.",
+      "html": "<div class=\"ds-readout\"><div class=\"ds-cell\"><span class=\"ds-lab\">Pressure on ball</span><span class=\"ds-val\">2.4<small>m</small></span></div><div class=\"ds-cell\"><span class=\"ds-lab\">Carrier speed</span><span class=\"ds-val\">19<small>km/h</small></span></div><div class=\"ds-cell\"><span class=\"ds-lab\">xG of the shot</span><span class=\"ds-val ds-none\">&ndash;</span></div></div>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--turf-1);border-top:1px solid var(--seam);border-bottom:1px solid var(--seam);font-family:var(--font);font-variant-numeric:tabular-nums;color:var(--chalk);} .ds-cell{padding:10px 14px 12px;border-left:1px solid var(--seam);display:flex;flex-direction:column;justify-content:space-between;gap:8px;} .ds-cell:first-child{border-left:0;} .ds-lab{font-family:var(--font);font-stretch:75%;text-transform:uppercase;letter-spacing:0.1em;font-size:11px;font-weight:600;line-height:1.2;color:var(--chalk-3);} .ds-val{font-size:26px;font-weight:600;font-stretch:110%;line-height:1;} .ds-val small{font-size:13px;font-weight:500;color:var(--chalk-2);margin-left:3px;font-stretch:100%;} .ds-none{color:var(--chalk-3);}"
+    },
+    {
+      "name": "On the Ball",
+      "kind": "custom",
+      "refersTo": "shirt-number",
+      "description": "Signature cell: team shirt block, carrier name, pass options as one grid table with the best burning brightest.",
+      "html": "<div class=\"ds-onball\"><div class=\"ds-who\"><div class=\"ds-num\">9</div><div><div class=\"ds-name\">Home #9</div><div class=\"ds-team\">Home &middot; on the ball</div></div></div><div class=\"ds-options\"><div class=\"ds-opt ds-best\"><span>Home #7</span><span class=\"ds-bar\"><i style=\"width:82%\"></i></span><em>82%</em></div><div class=\"ds-opt\"><span>Home #4</span><span class=\"ds-bar\"><i style=\"width:54%\"></i></span><em>54%</em></div></div></div>",
+      "css": ":root{--turf:#050a07;--turf-1:#0c1712;--turf-2:#12211a;--turf-3:#1e2d25;--chalk:#f2f4ee;--chalk-2:#b7c2b9;--chalk-3:#8a998d;--seam:rgba(242,244,238,0.14);--seam-2:rgba(242,244,238,0.3);--amber:#ffb547;--home:#ff4d63;--away:#35d0c0;--bad:#ff5a6a;--font:'Saira',system-ui,sans-serif;} .ds-onball{background:var(--turf-1);padding:10px 14px 12px;display:grid;gap:8px;max-width:340px;font-family:var(--font);font-variant-numeric:tabular-nums;color:var(--chalk);} .ds-who{display:flex;gap:10px;align-items:center;} .ds-num{min-width:34px;height:34px;display:grid;place-items:center;background:var(--home);color:var(--turf);font-size:17px;font-weight:800;font-stretch:110%;} .ds-name{font-size:18px;font-weight:700;font-stretch:88%;line-height:1.05;text-transform:uppercase;letter-spacing:0.03em;} .ds-team{font-size:12px;color:var(--chalk-2);} .ds-options{display:grid;grid-template-columns:minmax(0,max-content) 96px 34px;gap:4px 10px;align-items:center;justify-self:start;max-width:100%;} .ds-opt{display:contents;font-size:12px;color:var(--chalk-2);} .ds-opt>*{font-size:12px;} .ds-opt span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;font-stretch:80%;font-weight:600;letter-spacing:0.05em;} .ds-opt em{font-style:normal;text-align:right;} .ds-bar{height:4px;background:var(--turf-3);} .ds-bar i{display:block;height:100%;background:var(--chalk-3);} .ds-best{color:var(--chalk);} .ds-best .ds-bar i{background:var(--chalk);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Floodlit Chalk",
+    "overview": "The analysis is marked onto the match the way a groundsman chalks lines on a floodlit pitch: white, exact, and drawn onto the play rather than boxed over it. The ground is night turf, nearly black with a green cast. Everything the model says is written in chalk-white ink, every divider is a thin chalk hairline, and a single sodium-floodlight amber picks out the ball, the player on it and the offside line. Team colours are data, never decoration.\n\nThe viewer refuses the broadcast-graphics default of glossy floating cards stacked over the footage, and the \"Liquid Glass Arena\" look of the earlier World Cup site. There is no glass, no blur, no rounded panel and no shadow anywhere in the interface chrome. The only thing allowed on the footage is the small tactical map in a top corner, framed by corner-flag arcs; every statistic lives in a docked strip under the video, split by seams. Labels speak in condensed uppercase like ground signage; figures are wide and tabular so they hold still while the clip plays.\n\nWhen the ball changes hands, the offside line and pass options are run on like a line-marker along the turf (a 240 ms draw-on, static under reduced motion). Selecting a player dims everyone else on the pitch, and the best pass option burns brightest.",
+    "keyCharacteristics": [
+      "Night turf ground, chalk ink, chalk hairline seams, square corners.",
+      "One accent, sodium amber, meaning \"the ball and what is live\".",
+      "Home red and away teal appear only as data marks.",
+      "One family, Saira, condensed for labels and wide for figures, tabular figures throughout.",
+      "Analysis docked under the play; only the tactical map sits on the footage."
+    ],
+    "rules": [
+      {
+        "name": "The Floodlight Rule",
+        "body": "Amber means the ball and what is live. On the play it marks only the ball, the carrier and the offside line; in the chrome only the uses listed above. Nothing else gets amber.",
+        "section": "colors"
+      },
+      {
+        "name": "The Kit Rule",
+        "body": "Team colours are data. If red or teal appears, it encodes which team a player, cell or figure belongs to.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signage Rule",
+        "body": "Every label is condensed uppercase with 0.1em tracking; every figure is wide and tabular. A label never carries a figure's width, and a figure is never condensed.",
+        "section": "typography"
+      },
+      {
+        "name": "The Footage First Rule",
+        "body": "The video is covered by nothing except the tactical map, and the map gets out of the ball's way. Every other readout docks under or beside the play; the player drawer narrows the stage instead of covering it.",
+        "section": "layout"
+      },
+      {
+        "name": "The Chalk Seam Rule",
+        "body": "Surfaces separate with a 1px chalk hairline (seam for dividers, seam 2 for control borders), never a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** separate every surface with a 1px chalk seam (rgba(242, 244, 238, 0.14)) and keep all boxes at 0px radius.",
+      "**Do** set labels in Saira at 75% width, uppercase, 0.1em tracking, and figures at 110% width with tabular numbers.",
+      "**Do** keep amber (#ffb547) for the ball, the carrier, the offside line and the listed live/focus chrome uses.",
+      "**Do** use home red (#ff4d63) and away teal (#35d0c0) only to encode team membership.",
+      "**Do** dock statistics under the play and let the player drawer narrow the stage.",
+      "**Do** draw the offside line and pass options on over 240 ms when possession changes, and show them static under reduced motion.",
+      "**Do** show an en dash or a plain-words reason when a figure is unknown, never an invented number.",
+      "**Do** draw icons inline at a 1.75px round stroke in `currentColor`."
+    ],
+    "donts": [
+      "**Don't** put any card, chip strip or panel on the footage other than the tactical map.",
+      "**Don't** use box shadows, backdrop blur, glass or gradient fills in the interface chrome.",
+      "**Don't** round panel, button, input or chip corners; circles belong to pitch marks and the scrub thumb.",
+      "**Don't** use team colours for chrome, or amber for anything outside the Floodlight Rule.",
+      "**Don't** label a value twice: a figure appears in one cell only.",
+      "**Don't** add a second typeface; Saira's width axis carries every voice."
+    ]
+  }
+}

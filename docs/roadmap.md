@@ -135,7 +135,7 @@ Findings:
 |---|---|---|---|
 | P0-4 Shot segmentation | every hard cut found; shots labelled wide/close | ✅ **met** (8/8 cuts, 0 false; see Open items round 1) | Cut detector and wide/close labelling exist, but every test clip so far (SoccerNet GSR, DFL samples) is one continuous shot. Not yet run on footage with a real cut. |
 | P0-5 Identity across cuts | ≤ 1 id switch per 5 cuts | ❌ **measured, not met**: about 7.5 switches per cut, the same as with no cut (see Open items round 1) | Appearance and jersey-number merging are designed to bridge cuts (they need no motion continuity), but there is no clip with cuts to score them on. |
-| P0-6 Names from lineup | ≥ 70% of identities correctly named | ❌ **not met** | Jersey numbers found for 21–63% of players (precision 60–100%), so naming coverage is below target. OCR reads almost nothing under 100 px tall; wide broadcast shots rarely give larger crops. |
+| P0-6 Names from lineup | ≥ 70% of identities correctly named | ❌ **best effort 36%** (from 29%; diagnosed: visibility + fragmentation, PARSeq rejected) | Jersey numbers found for 21–63% of players (precision 60–100%), so naming coverage is below target. OCR reads almost nothing under 100 px tall; wide broadcast shots rarely give larger crops. |
 | (no PRD target) Stable ids | — | ⚠️ | IDF1 0.61 / 0.48 / 0.52 on SNGS-021/022/023. Main cap: the detector misses 21–30% of player frames, which limits IDF1 to about 0.83. |
 
 Also open:
@@ -335,3 +335,24 @@ Conclusions:
 - **Cause 1 needs more, better-timed reads:** read more often on large crops, and prefer moments when the player's back is turned.
 - **Cause 3 is the general identity limit** (see P0-5).
 - **No regression test was added.** The funnel is the check, and no fix landed. Cleanup: probe scripts lived in the scratch folder; no debug code is left in the repo.
+
+### Jersey fixes tested against the funnel (2026-12-12)
+| Variant (10 clips, 157 labelled players) | OCR reads | Players read | Read correctly | **Correctly named** | IDF1 |
+|---|---|---|---|---|---|
+| Baseline: EasyOCR, every 0.5 s, max 30 per fragment | 405 | 82 | 67 | 45 (29%) | 0.482 |
+| **Adopted: EasyOCR, every 0.16 s, max 120** | 1,251 | 103 | 82 | **56 (36%)** | 0.482 |
+
+- **PARSeq (official `baudm/parseq`) was tested and rejected.** On the same 300 real attempts:
+  - whole shirt window: 1% correct per attempt;
+  - tight centre crop: 2%;
+  - EasyOCR's detector followed by PARSeq: 5%;
+  - EasyOCR alone: 8%.
+- **Key finding:** EasyOCR's detector finds any text in only **31/300** attempts. Once found, both readers read it almost perfectly (PARSeq 14/14, EasyOCR 86%). So recognition isn't the limit; visibility is (cause 1). PARSeq code and its extra packages were removed. Its weights (98 MB) remain in `models/torchhub/`, gitignored, and can be deleted.
+- **Denser reads catch the moments a player's back is turned.** That's +11 players named, number precision 75% -> 80%, no change to IDF1 or any other metric. The cost is about 2.5x OCR attempts, roughly +1 min per 30 s clip, still within the 15 min per minute budget.
+- `read_run` now takes a schedule (`every_s`, `max_reads`, `min_h`) and an output name, so future schedules can be compared with the funnel without re-detection.
+
+**P0-6 status: best effort 36% correctly named (target 70%).** What's left is set by:
+- **Number visibility:** most frames show a player's front or side.
+- **Identity fragmentation:** correct reads stranded on non-main identities (13 players).
+
+The product answer is the viewer's correction tool: a coach picks a player's name once, and it applies to the whole identity (PRD P1-4, recommended for P0).

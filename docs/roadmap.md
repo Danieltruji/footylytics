@@ -8,7 +8,7 @@ Status key: ✅ done · ⚠️ built, PRD targets not yet met · 🔨 in progres
 | Perception | 1–4 | ✅ | Detection + ByteTrack, kit-colour teams, keypoints → homography, smoother, minimap, overlay video. Pitch model fine-tuned on SoccerNet: calibration error 8.4 m → 2.1 m, end-to-end 2.4 m median (target 2 m, just over) |
 | Identity | 5–6 | ⚠️ | Built: shot segmentation, motion stitching, football re-ID (teammate separation 0.62–0.67 → 0.88–0.95), appearance + number merge, jersey OCR, lineup names. IDF1 0.48–0.61. Not met: P0-5 (cuts untested), P0-6 (naming below 70%). See *Identity: PRD target check* |
 | Analytics | 7–8 | ⚠️ | Built: possession (team right 83%), passes/turnovers, offside line, pressure, top-3 pass options, space share, defensive shape, fitted xG, calibration check (good frames 2.25 m). Weak: shot detection (airborne ball). See logs below |
-| Viewer and deploy | 9–12 | ⏳ | Viewer, eval report, `footy publish`, Vercel, demo video, case study, retro |
+| Viewer and deploy | 9–12 | 🔨 | ✅ viewer (screenshot layout, data-only mode, correction tool, `footy publish` / `footy correct`). ⏳ eval report, Vercel deploy, demo video, case study, retro |
 
 ## Parking lot 💤
 - Analyst correction UI (P1-4)
@@ -356,3 +356,49 @@ Conclusions:
 - **Identity fragmentation:** correct reads stranded on non-main identities (13 players).
 
 The product answer is the viewer's correction tool: a coach picks a player's name once, and it applies to the whole identity (PRD P1-4, recommended for P0).
+
+
+## Viewer (2026-12-12)
+- **Built** with the `impeccable` design skill (read from its repository, not installed: its hooks would run on every edit in every session). Direction brief: `docs/design/viewer-brief.md`. Operate mode, layout pinned by the user's reference screenshot, signature move = telestrator ink (offside line in camera perspective, gold pass spokes).
+- **Video mode:**
+  - team ellipses under the feet;
+  - a gold ring on the carrier, an orange ring and distance on the presser;
+  - dashed gold pass options with completion chips;
+  - name chips with number badges;
+  - the offside line projected through each frame's homography;
+  - the ball marker.
+  Boxes are interpolated between processed frames (12.5 fps -> smooth at 25 fps).
+- **Data-only mode** (no publishable video): a top-down pitch with the same layers, kept clear of the cards.
+- **Cards:**
+  - Voronoi space minimap with live space share;
+  - live stats: pressure, goal-side, back line, block size, metres gained, carrier speed, passes and offside, xG;
+  - on-the-ball card with pass-option bars;
+  - an event timeline (labels give way when crowded) with seek, play/pause, speed, layer toggles, and keyboard (space, arrows, Esc).
+- **Correction tool (P0):** rename/renumber/team, merge identities, mark referee. Applied across frames, analytics and events. Saved in the browser, exportable; `footy correct` applies it to the run, and `resolve_run` re-applies `corrections.json` on every re-run. Tested end to end: renamed in the viewer -> exported -> `footy correct` -> republished -> the name shows from the run itself with browser storage cleared.
+- **Checked by eye in the built-in browser:**
+  - pass chips, carrier and presser rings line up with the players at 1440x900;
+  - data-only pitch fits;
+  - console clean (only errors from a fixed intermediate build).
+- **Fixes found by looking:**
+  - frame overflowed on tall stages;
+  - timeline labels collided;
+  - space share missing without possession;
+  - player-panel top speed read 36–38 km/h because calibration wobble was counted as movement. Now measured on a 0.5 s path with tracking jumps (> 11 m/s) dropped and the 90th percentile shown: 22 km/h, 41 m in 13 s, which is plausible.
+- **Not done yet:** the impeccable finish review (its reviewer agent and detector need the plugin), and a mobile layout (desktop analyst tool for now).
+
+### Viewer redesign: "Floodlit chalk" (2026-12-10)
+- **Why:** the floating cards on the right covered a third of the footage, so you often couldn't see who had the ball.
+- **What changed:**
+  - The video now runs full width. The only thing on the footage is a small tactical map in the top-left, which folds away while its space-share figures stay visible.
+  - The on-the-ball segment and all eight statistics form one strip under the video, between the event timeline and the controls.
+  - The player panel is a side drawer that narrows the video instead of covering it.
+- **Look**, chosen by Danny from three sketches through the `impeccable` skill (now installed):
+  - night turf, with chalk-white lines and text, and amber kept for the ball, the carrier and the offside line;
+  - one typeface, Saira, condensed for labels;
+  - when the ball changes hands, the offside line and pass options draw themselves on.
+- **Records:** `PRODUCT.md` holds the product facts; the direction contract is in `.impeccable/surfaces/`.
+- **Checked:**
+  - with video, the drawer open, and data-only mode at 1440, 1024 and 390 px;
+  - impeccable's defect detector reports no findings;
+  - the first-viewport checks pass;
+  - the impeccable finish review ended in **ship** after two correction rounds. The fixes: the map now avoids the ball, the clip opens on a real carrier, the timeline sits on the scrub bar, pass rows read as one line, and the data-only marks are larger.

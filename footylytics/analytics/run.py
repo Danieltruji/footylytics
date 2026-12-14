@@ -34,12 +34,16 @@ from footylytics.analytics import offside, pass_options, pressure, value
 from footylytics.analytics.geometry import Pitch
 from footylytics.analytics.pitch_control import pitch_control, space_share
 from footylytics.analytics.xg import XGModel
+from footylytics.track.tracker import interpolate_ball
 
 SMOOTH_S = 0.4            # seconds: centred moving-average window for positions
 MAX_SPEED = 9.0           # m/s cap on player velocity
 POSS_RADIUS = 2.0         # metres: ball this close counts as controlled (generous: noisy ball)
 POSS_HOLD_S = 0.5         # keep the last possessor this long when the ball is lost
 POSS_CONFIRM = 3          # frames a new teammate must hold the ball before possession changes
+CARRIER_AT_FEET = 2.5     # metres: the player on the ball is shown only while the ball is this close.
+                          # Possession (the team) carries on while the ball travels; the ring doesn't.
+BALL_GAP_S = 1.5          # seconds: ball gaps up to this long (same shot) are filled by straight lines
 TURNOVER_CONFIRM = 5      # frames an opponent must hold the ball before it counts as a turnover
 SHOT_SPEED = 12.0         # m/s average ball speed over the shot window
 SHOT_WINDOW = 3           # frames the ball must keep moving fast, in a consistent direction
@@ -112,6 +116,20 @@ def _side_of(frames: list[dict], roles: dict[int, str]) -> dict[int, str]:
             if d["side"] and roles.get(d["id"]) != "referee":
                 votes[d["id"]][d["side"]] += 1
     return {i: max(v, key=v.get) for i, v in votes.items()}
+
+
+def _fill_ball(frames: list[dict], t: np.ndarray) -> list:
+    """Ball positions with gaps up to BALL_GAP_S filled within each camera shot (straight lines)."""
+    ball = [f["ball"] for f in frames]
+    if len(t) < 2:
+        return ball
+    step = float(np.median(np.diff(t)))
+    out, start = list(ball), 0
+    for k in range(1, len(frames) + 1):
+        if k == len(frames) or frames[k]["shot"] != frames[start]["shot"]:
+            out[start:k] = interpolate_ball(ball[start:k], max_gap=int(BALL_GAP_S / step))
+            start = k
+    return out
 
 
 def _possession(frames, pos, t, side_of) -> list[int | None]:
@@ -232,7 +250,8 @@ def _oriented(ids, here, vel, k, d):
     return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
 
 
-def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None) -> tuple[list[dict], list[dict]]:
+def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
+            image_size: tuple[int, int] = (1920, 1080)) -> tuple[list[dict], list[dict]]:
     xg = xg or XGModel.load(XG_PATH)     # fitted on StatsBomb open data (scripts/train_xg.py); prior if missing
     vsurf = value.analytic(pitch)
     roles = roles_of(frames)
@@ -241,7 +260,8 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
     gk = {i for i, r in roles.items() if r == "goalkeeper"}
     hd, sure = attack_direction(frames, pos, side_of, gk)
     home_dir = np.full(len(frames), hd)
-    poss = _possession(frames, pos, t, side_of)
+    ball_of = _fill_ball(frames, t)          # for possession and the per-moment ball; events keep the raw ball
+    poss = _possession([{**f, "ball": b} for f, b in zip(frames, ball_of, strict=True)], pos, t, side_of)
     events = _events(frames, poss, side_of, pos, t, home_dir, xg, pitch)
     if not sure:   # without a trusted direction, shots and forward metres can't be judged
         events = [{k: v for k, v in e.items() if k != "forward_m"} for e in events if e["type"] != "shot"]
@@ -268,11 +288,15 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
         Pm, Vm = _oriented(mates, here, vel, k, d)
         Po, Vo = _oriented(opp, here, vel, k, d)
         Pn, Vn = _oriented(others, here, vel, k, d)
-        ball = np.asarray(f["ball"], float) * d if f["ball"] is not None else here[carrier] * d
+        ball = np.asarray(ball_of[k], float) * d if ball_of[k] is not None else here[carrier] * d
         car = here[carrier] * d
+        # the team keeps possession while the ball travels, but the player is "on the ball" only at their feet
+        at_feet = ball_of[k] is None or float(np.linalg.norm(ball - car)) <= CARRIER_AT_FEET
 
         # offside line of the defending team, and attackers beyond it
-        line = offside.offside_line_x(Po, ball_x=float(ball[0])) if len(opp) >= 2 and sure else None
+        keeper_seen = any(i in gk for i in opp)
+        view_x = offside.view_depth(np.asarray(f["homography"]), image_size, float(d), pitch.half_l, pitch.half_w)
+        line = offside.sure_line_x(Po, keeper_seen, view_x, ball_x=float(ball[0])) if opp and sure else None
         if line is not None:
             beyond = offside.offside_attackers(Pm, line)
             rec["line_x"] = round(float(line * d), 2)
@@ -284,10 +308,12 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
                                "closing": round(pr["closing_mps"], 1)}
         # pass options
         if others and opp:
-            opts = pass_options.rank_options(car, Pn, Vn, list(range(len(others))), Po, Vo, vsurf, pitch, top=None)
-            if not sure:   # value gained and forward progress depend on direction: rank by completion only
+            heading = np.nan_to_num(vel[carrier][k]) * d
+            opts = pass_options.rank_options(car, Pn, Vn, list(range(len(others))), Po, Vo, vsurf, pitch, top=None,
+                                             heading=heading)
+            if not sure:   # value gained and forward progress depend on the attack direction: don't report them
                 opts = [{k: v for k, v in o.items() if k not in ("value_gain", "expected_gain", "forward_m")}
-                        for o in sorted(opts, key=lambda o: -o["p_complete"])]
+                        for o in opts]
             rec["options"] = [{**o, "to": others[o["to"]]} for o in opts[:3]]
         # space: pitch control, reported as the home team's share
         if mates and opp:
@@ -304,6 +330,10 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
         v = vel[carrier][k]
         if not np.isnan(v[0]):
             rec["carrier_speed"] = round(float(np.linalg.norm(v)), 1)
+        if not at_feet:                  # ball in flight: no ring, no options or pressure on a player without it
+            rec["carrier"] = None
+            for key in ("pressure", "options", "carrier_speed"):
+                rec.pop(key, None)
         out.append(rec)
     # Law 11: offside is judged at the moment a teammate plays the ball. A pass whose receiver was
     # in an offside position at that moment, and who then receives it (involvement), is an offside offence.
@@ -328,7 +358,7 @@ def analyze_run(folder: str | Path) -> dict:
     frames = json.loads((folder / "frames.json").read_text())
     m = json.loads((folder / "manifest.json").read_text())
     pitch = Pitch(*m.get("pitch", [105.0, 68.0]))
-    recs, events = analyze(frames, pitch)
+    recs, events = analyze(frames, pitch, image_size=(m.get("width", 1920), m.get("height", 1080)))
     (folder / "analytics.json").write_text(json.dumps(recs, separators=(",", ":")))
     (folder / "events.json").write_text(json.dumps(events, separators=(",", ":")))
     kinds = defaultdict(int)

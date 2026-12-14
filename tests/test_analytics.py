@@ -104,3 +104,28 @@ def test_beaten_flag_is_nan_safe():
     assert pressing.beaten(float("nan"), True) is True
     assert pressing.press_impact({"lanes_cut_by_presser": 0, "options_removed": 0, "room_taken": 0,
                                   "closing_speed": 0}, was_beaten=True) == 0.0
+
+
+def test_offside_line_with_the_keeper_off_camera():
+    import numpy as np
+
+    from footylytics.analytics.offside import sure_line_x
+
+    defenders = np.array([[-3.5, 0], [0.7, 0], [3.4, 0], [6.1, 0]])      # 2e57b9 @ 0:04, keeper not in view
+    assert sure_line_x(defenders, keeper_seen=False, view_x=20.0) == 6.1  # deepest outfield player, keeper behind
+    assert sure_line_x(defenders, keeper_seen=False, view_x=8.0) is None  # someone could be hiding deeper: no line
+    with_keeper = np.vstack([defenders, [[45.0, 0]]])
+    assert sure_line_x(with_keeper, keeper_seen=True, view_x=50.0) == 6.1  # second-last, keeper last
+    assert sure_line_x(defenders, keeper_seen=False, view_x=20.0, ball_x=9.0) == 9.0   # ball further forward
+
+
+def test_pass_share_follows_the_carriers_direction():
+    mates = np.array([[15.0, 0.0], [-15.0, 0.0]])      # one ahead of him, one behind, equally open
+    common = (mates, np.zeros((2, 2)), [7, 8], np.array([[0.0, 30.0]]), np.zeros((1, 2)), value.analytic(), P)
+    running = pass_options.rank_options([0.0, 0.0], *common, top=None, heading=[5.0, 0.0])
+    assert running[0]["to"] == 7 and running[0]["share"] > 0.8
+    assert abs(sum(o["share"] for o in running) - 1) < 0.01
+    still = pass_options.rank_options([0.0, 0.0], *common, top=None, heading=[0.0, 0.0])
+    assert still[0]["share"] < 0.7                       # standing still: direction tells us little
+    assert abs(pass_options.direction_weight([10, 0], [5, 0]) - 1.0) < 1e-6
+    assert pass_options.direction_weight([-10, 0], [5, 0]) < 0.01

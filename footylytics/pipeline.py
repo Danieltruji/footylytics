@@ -23,12 +23,13 @@ from footylytics.identity.resolve import resolve_run
 from footylytics.ingest.reader import open_clip
 from footylytics.ingest.shots import CutDetector, label_shots
 from footylytics.io.schema import Detection, Frame, Player, RunManifest, write_run
-from footylytics.teams.classifier import TeamClassifier, assign_goalkeepers, shirt_feature, vote
+from footylytics.teams.classifier import TeamClassifier, assign_goalkeepers, shirt_feature, team_switches, vote
 from footylytics.track.tracker import PeopleTracker, foot_point, interpolate_ball
 
 ROLE = {1: "goalkeeper", 2: "player", 3: "referee"}
 ID_STRIDE = 1000          # global id = shot * ID_STRIDE + tracker id (until identity relinking)
-FEATURE_EVERY = 5         # sample shirt colour every N frames
+FEATURE_EVERY = 2         # sample shirt colour every N processed frames (dense enough to place a track swap)
+SPLIT_BASE = 5_000_000    # ids for the second part of a track split at a team switch (no clash with shot ids)
 
 
 @dataclass
@@ -99,7 +100,7 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
         if identity and len(gids):
             people = cls != 3                                  # not referees
             if n % 2 == 0 and people.any():                    # appearance fingerprints, every other frame
-                gallery.add(gids[people], boxes[people], embedder(img, boxes[people]))
+                gallery.add(gids[people], boxes[people], embedder(img, boxes[people]), frame=i)
             t_now = i / info.fps
             for g, b, c in zip(gids, boxes, cls, strict=True):   # jersey numbers on large crops, rate-limited
                 if c == 2 and sched.wants(int(g), t_now, b):
@@ -110,15 +111,41 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
             log(f"  frame {i}/{info.n_frames}  shot {shot}  people {len(gids)}  calibrated {H is not None}"
                 f"  {(i + 1) / (time.time() - t0):.1f} video-fps")
 
-    # ---- teams: fit on sampled shirt colours, vote per track
-    feats = [(g, f) for r in raw for g, f in r.feats.items()]
+    # ---- teams: fit on sampled shirt colours; split tracks where the tracker swapped players; vote per track
+    feats = [(g, r.i, f) for r in raw for g, f in r.feats.items()]
     team_of: dict[int, int] = {}
+    n_split = 0
     if len(feats) >= 4:
-        clf = TeamClassifier().fit(np.array([f for _, f in feats]))
-        preds = clf.predict(np.array([f for _, f in feats]))
+        F = np.array([f for _, _, f in feats])
+        clf = TeamClassifier().fit(F)
+        preds, conf = clf.predict(F), clf.confidence(F)
+        by_track = defaultdict(list)
+        for (g, i, _), p, c in zip(feats, preds, conf, strict=True):
+            by_track[g].append((i, int(p), float(c)))
+        segments = {}                                   # gid -> [(from frame, id), ...] after splitting
+        for g, s in by_track.items():
+            idx = np.array([x[0] for x in s])
+            cuts = team_switches(idx / info.fps, np.array([x[1] for x in s]), np.array([x[2] for x in s]))
+            if cuts:
+                segs = [(0, g)]
+                for t_cut in cuts:
+                    new = SPLIT_BASE + n_split
+                    n_split += 1
+                    segs.append((int(np.ceil(t_cut * info.fps)), new))
+                    gallery.split(g, new, segs[-1][0])
+                segments[g] = segs
+
+        def seg_id(g: int, i: int) -> int:
+            return next((sid for start, sid in reversed(segments[g]) if i >= start), g) if g in segments else g
+
+        for r in raw:
+            if any(int(g) in segments for g in r.ids):
+                r.ids = np.array([seg_id(int(g), r.i) for g in r.ids])
+        for rd in reads:
+            rd["id"] = seg_id(rd["id"], int(round(rd["t"] * info.fps)))
         labels = defaultdict(list)
-        for (g, _), p in zip(feats, preds, strict=True):
-            labels[g].append(int(p))
+        for (g, i, _), p in zip(feats, preds, strict=True):
+            labels[seg_id(g, i)].append(int(p))
         team_of = vote(labels)
 
     # ---- pitch coordinates
@@ -180,7 +207,11 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     if identity:
         emb_mod.save(folder, gallery.fingerprints())
         jersey.save_reads(folder, reads)
+    from footylytics.teams.kits import add_kits
+    kits = add_kits(clip, folder)       # each team's kit colour, for naming teams in the viewer
+    log("kits: " + ", ".join(f"{s} {v['name']}" for s, v in kits.items()))
     ids = resolve_run(folder, lineup)   # fragments -> one id per player, with number and name
+    log(f"teams: split {n_split} tracks where the tracker swapped players")
     log(f"identity: {ids['fragments']} tracker fragments -> {ids['identities']} players, "
         f"{ids['numbered']} with a jersey number, {ids['named']} named")
     an = analyze_run(folder)   # possession, events, offside, pressure, pass options, space

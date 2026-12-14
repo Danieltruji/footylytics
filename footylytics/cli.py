@@ -42,11 +42,27 @@ def identify(run: Path, lineup: Path = typer.Option(None, help="Lineup JSON for 
 
 
 @app.command()
-def recalibrate(clip: Path, run: Path):
+def recalibrate(clip: Path, run: Path,
+                grade_only: bool = typer.Option(False, help="Only re-grade from the stored fit (no video read)")):
     """Refine and grade the calibration of an existing run against the painted lines."""
-    from footylytics.calib.verify import recalibrate_run
+    import json
 
-    recalibrate_run(clip, run, log=typer.echo)
+    from footylytics.calib.verify import recalibrate_run, regrade_run
+
+    if grade_only:
+        m = json.loads((run / "manifest.json").read_text())
+        regrade_run(run, m["width"], m["height"], log=typer.echo)
+    else:
+        recalibrate_run(clip, run, log=typer.echo)
+
+
+@app.command()
+def kits(clip: Path, run: Path):
+    """Measure each team's kit colour from the clip and name it (for the viewer's team names)."""
+    from footylytics.teams.kits import add_kits
+
+    k = add_kits(clip, run)
+    typer.echo(", ".join(f"{side}: {v['name']} {tuple(v['rgb'])}" for side, v in k.items()))
 
 
 @app.command()

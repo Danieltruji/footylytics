@@ -51,9 +51,37 @@ def line_mask(frame_bgr: np.ndarray) -> np.ndarray:
     return cv2.resize(lines, (frame_bgr.shape[1], frame_bgr.shape[0]), interpolation=cv2.INTER_NEAREST)
 
 
+def to_image(H: np.ndarray) -> np.ndarray:
+    """Pitch -> pixels: the inverse of H, scaled so its depth term is positive.
+
+    A homography is only defined up to scale, sign included. Left as it comes out of the
+    inverse, some camera angles get a negative scale, and every pitch point then looks as if
+    it were behind the camera (all of 2e57b9's wide shots did). Normalising by the [2, 2]
+    term (the centre spot, always in front of a broadcast camera) fixes the sign.
+    """
+    Hi = np.linalg.inv(H)
+    return Hi / Hi[2, 2]
+
+
+def coverage(H: np.ndarray, shape: tuple[int, int]) -> float:
+    """Share of the image spanned by the projected line template (bounding box, 0-1).
+
+    A calibration that has collapsed puts the whole template into a sliver of the image.
+    On SoccerNet those frames span about 0.18; correct ones about 0.56.
+    """
+    h, w = shape[:2]
+    q = np.c_[_TEMPLATE, np.ones(len(_TEMPLATE))] @ to_image(H).T
+    front = q[:, 2] > 1e-9
+    px = q[front, :2] / q[front, 2:3]
+    px = px[(px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)]
+    if len(px) < 2:
+        return 0.0
+    return float(np.ptp(px[:, 0]) / w * np.ptp(px[:, 1]) / h)
+
+
 def line_score(H: np.ndarray, mask: np.ndarray) -> float | None:
     """Share of visible template samples that land on line pixels; None if too few are visible."""
-    q = np.c_[_TEMPLATE, np.ones(len(_TEMPLATE))] @ np.linalg.inv(H).T
+    q = np.c_[_TEMPLATE, np.ones(len(_TEMPLATE))] @ to_image(H).T
     front = q[:, 2] > 1e-9
     px = q[front, :2] / q[front, 2:3]
     h, w = mask.shape
@@ -112,15 +140,22 @@ def refine(H: np.ndarray, mask: np.ndarray, max_nfev: int = 60) -> tuple[np.ndar
 
 REFINE_MIN_GAIN = 0.9     # keep a refinement only if the line-fit cost falls below 0.9x the original
 REFINE_MAX_SHIFT_M = 4.0  # ...and it moves players by less than this (median)
-GOOD_COST = (8.0, 11.0)   # px: line-fit cost range of trustworthy calibrations (measured, see roadmap)
+MAX_COST = 11.0           # px: above this line-fit cost the template doesn't sit on the lines
+MIN_COVERAGE = 0.30       # below this share of the image the template has collapsed (degenerate)
+# Measured on SoccerNet ground truth (roadmap, 2026-12-11). This replaced an 8 px cost floor,
+# which also rejected the tight fits of wide, high cameras such as the Bundesliga clips.
+
+
+def grade(H: np.ndarray, cost: float, shape: tuple[int, int]) -> str:
+    """"good" when the template sits on the lines and spans the picture, else "low"."""
+    return "good" if cost < MAX_COST and coverage(H, shape) >= MIN_COVERAGE else "low"
 
 
 def check(H: np.ndarray, frame_bgr: np.ndarray, probe_px: np.ndarray | None = None) -> tuple[np.ndarray, str, float]:
     """Refine H against the painted lines (guarded) and grade it.
 
-    Returns (H, quality, cost): quality "good" if the line-fit cost lies in GOOD_COST, else "low".
-    Below the range the template has collapsed into a sliver of the image (degenerate);
-    above it, it doesn't sit on the lines. probe_px: image points used to measure the shift.
+    Returns (H, quality, cost); the quality comes from grade(). probe_px: image points used
+    to measure the shift.
     """
     from footylytics.calib.pitch import apply
 
@@ -134,8 +169,29 @@ def check(H: np.ndarray, frame_bgr: np.ndarray, probe_px: np.ndarray | None = No
         H, cost = H2, c1
     else:
         cost = c0
-    quality = "good" if GOOD_COST[0] <= cost < GOOD_COST[1] else "low"
-    return H, quality, round(cost, 2)
+    return H, grade(H, cost, mask.shape), round(cost, 2)
+
+
+def regrade_run(folder, width: int, height: int, log=print) -> dict:
+    """Re-grade every calibrated frame from its stored homography and line cost (no video needed)."""
+    import json
+    from pathlib import Path
+
+    folder = Path(folder)
+    counts = {"good": 0, "low": 0}
+    for name in ("frames.json", "fragments.json"):
+        p = folder / name
+        if not p.exists():
+            continue
+        frames = json.loads(p.read_text())
+        for f in frames:
+            if f.get("homography") and f.get("line_cost") is not None:
+                f["calib_quality"] = grade(np.array(f["homography"]), f["line_cost"], (height, width))
+                if name == "frames.json":
+                    counts[f["calib_quality"]] += 1
+        p.write_text(json.dumps(frames, separators=(",", ":")))
+    log(f"regraded {sum(counts.values())} frames: {counts['good']} good, {counts['low']} low confidence")
+    return counts
 
 
 def recalibrate_run(clip, folder, log=print) -> dict:

@@ -65,7 +65,7 @@ def evaluate(clip: str) -> dict:
                 votes[p[a]["side"]][g[b]["team"]] += 1
     team_of = {s: v.most_common(1)[0][0] for s, v in votes.items()}
 
-    errs, agree, n_flags = [], 0, 0
+    errs, agree, n_flags, kv = [], 0, 0, []
     for r in recs:
         att_gt = team_of.get(r["poss"])
         if att_gt is None or len(defends_left) < 2:
@@ -82,6 +82,9 @@ def evaluate(clip: str) -> dict:
             line = max(line, gtb[r["i"]][0] * d)
         line = max(line, 0.0)
         errs.append(abs(r["line_x"] - line * d))
+        # SoccerNet labels only on-screen players: with the keeper off screen, its "second-last"
+        # is really the last outfield player, so the truth is only reliable when the keeper is visible
+        kv.append(any(x["team"] == def_gt and x["role"] == "goalkeeper" for x in gt.get(r["i"], [])))
         beyond = set(r.get("beyond", []))
         for pid, g in matched.get(r["i"], {}).items():
             if g["team"] != att_gt or not g["xy"] or pid == r.get("carrier"):
@@ -90,7 +93,11 @@ def evaluate(clip: str) -> dict:
             n_flags += 1
             agree += int((pid in beyond) == truth)
     e = np.array(errs)
-    return {"clip": clip, "frames": len(e), "median_m": float(np.median(e)) if len(e) else float("nan"),
+    ek = e[np.array(kv, bool)] if len(e) else e
+    return {"clip": clip, "frames": len(e), "keeper_frames": len(ek),
+            "keeper_median_m": float(np.median(ek)) if len(ek) else float("nan"),
+            "keeper_within_2m": float(np.mean(ek <= 2)) if len(ek) else float("nan"),
+            "median_m": float(np.median(e)) if len(e) else float("nan"),
             "within_1m": float(np.mean(e <= 1)) if len(e) else float("nan"),
             "within_2m": float(np.mean(e <= 2)) if len(e) else float("nan"),
             "flag_agreement": agree / max(n_flags, 1), "flags": n_flags, "_errs": e.tolist()}
@@ -109,6 +116,11 @@ if __name__ == "__main__":
     agree = sum(r["flag_agreement"] * r["flags"] for r in rows)
     print(f"| **all** | {len(allerr)} | {np.median(allerr):.2f} m | {np.mean(allerr <= 1):.0%} "
           f"| {np.mean(allerr <= 2):.0%} | {agree / max(flags, 1):.0%} ({flags}) |")
+    kf = sum(r["keeper_frames"] for r in rows)
+    kmed = [r["keeper_median_m"] for r in rows if r["keeper_frames"]]
+    kw = sum(r["keeper_within_2m"] * r["keeper_frames"] for r in rows if r["keeper_frames"])
+    print(f"\nKeeper visible (reliable truth): {kf} frames, median of clip medians {np.median(kmed):.2f} m, "
+          f"within 2 m {kw / max(kf, 1):.0%}")
     Path("eval/results").mkdir(parents=True, exist_ok=True)
     keep = [{k: v for k, v in r.items() if k != "_errs"} for r in rows]
     Path("eval/results/offside.json").write_text(json.dumps(keep, indent=2))

@@ -78,24 +78,34 @@ class FragmentGallery:
     """Collects crop embeddings per tracker id and reduces them to one fingerprint each."""
 
     def __init__(self):
-        self.items: dict[int, list[tuple[float, np.ndarray]]] = {}
+        self.items: dict[int, list[tuple[float, np.ndarray, int]]] = {}
 
-    def add(self, ids, boxes, embs) -> None:
+    def add(self, ids, boxes, embs, frame: int = 0) -> None:
         for i, b, e in zip(ids, boxes, embs, strict=True):
             h = float(b[3] - b[1])
             if h < MIN_H:
                 continue
             lst = self.items.setdefault(int(i), [])
-            lst.append((h, e))
+            lst.append((h, e, frame))
             if len(lst) > 4 * TOP_K:            # keep memory bounded: drop the smallest crops
                 lst.sort(key=lambda x: -x[0])
                 del lst[2 * TOP_K:]
 
+    def split(self, old: int, new: int, from_frame: int) -> None:
+        """Move the crops of `old` taken at or after from_frame to `new` (the tracker swapped people)."""
+        lst = self.items.get(old, [])
+        moved = [x for x in lst if x[2] >= from_frame]
+        if moved:
+            self.items[old] = [x for x in lst if x[2] < from_frame]
+            self.items.setdefault(new, []).extend(moved)
+
     def fingerprints(self) -> dict[int, np.ndarray]:
         out = {}
         for i, lst in self.items.items():
+            if not lst:
+                continue
             best = sorted(lst, key=lambda x: -x[0])[:TOP_K]
-            m = np.mean([e for _, e in best], axis=0)
+            m = np.mean([x[1] for x in best], axis=0)
             out[i] = m / (np.linalg.norm(m) + 1e-9)
         return out
 

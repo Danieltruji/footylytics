@@ -5,17 +5,21 @@ import { summarise } from "../lib/teamstats.js";
 
 const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-/** One comparison row: left value and bar, the stat in the middle, right bar and value. */
+/** One comparison row: both values, and a bar split by each kit's share of the pair (tick = level). */
 function Row({ label, h, a, fmt = (v) => v, unit = "" }) {
-  const hv = h ?? 0, av = a ?? 0, max = Math.max(hv, av, 1e-9);
+  const hv = Math.max(h ?? 0, 0), av = Math.max(a ?? 0, 0), sum = hv + av;
   const show = (v) => (v == null ? "–" : `${fmt(v)}${unit}`);
+  const share = sum > 0 ? hv / sum : null;
   return (
-    <div className="cmp" role="row">
+    <div className="cmp" role="row"
+      title={share == null ? `${label}: none yet` : `${label}: ${Math.round(share * 100)}% / ${Math.round((1 - share) * 100)}%`}>
       <span className="v l" role="cell">{show(h)}</span>
-      <span className="b l" aria-hidden="true"><i style={{ width: `${(100 * hv) / max}%` }} /></span>
       <span className="k" role="rowheader">{label}</span>
-      <span className="b r" aria-hidden="true"><i style={{ width: `${(100 * av) / max}%` }} /></span>
       <span className="v r" role="cell">{show(a)}</span>
+      <span className={`split${share == null ? " none" : ""}`} aria-hidden="true">
+        {share != null && <><i className="home" style={{ width: `${share * 100}%` }} /><i className="away" style={{ width: `${(1 - share) * 100}%` }} /></>}
+        <b className="mid" />
+      </span>
     </div>
   );
 }
@@ -58,12 +62,10 @@ export default function Overview({ run, t, duration, homeName, awayName }) {
       </div>
 
       <div className="cmps" role="table" aria-label={`${homeName} compared with ${awayName}`}>
+        <p className="note pad0">Each bar splits the row between the two kits; the tick marks an even split.</p>
         <Row label="Distance" h={s.home.distKm} a={s.away.distKm} fmt={km} unit=" km" />
-        <Row label="Avg m/min" h={s.home.perMin} a={s.away.perMin} fmt={r0} />
-        <Row label="High-intensity dist." h={s.home.highM} a={s.away.highM} fmt={r0} unit=" m" />
         <Row label="Sprints" h={s.home.sprints} a={s.away.sprints} />
         <Row label="Passes" h={s.home.passes} a={s.away.passes} />
-        <Row label="Offside passes" h={s.home.offside} a={s.away.offside} />
         <Row label="Turnovers" h={s.home.turnovers} a={s.away.turnovers} />
         <Row label="Shots" h={s.home.shots} a={s.away.shots} />
         <Row label="xG" h={s.home.xg} a={s.away.xg} fmt={(v) => v.toFixed(2)} />
@@ -75,8 +77,6 @@ export default function Overview({ run, t, duration, homeName, awayName }) {
       <div className="now">
         <span className="lab">This moment</span>
         <div><span>Pressure on the ball</span><b>{a?.pressure ? `${a.pressure.dist} m` : "–"}</b></div>
-        <div><span>Defenders goal-side</span><b>{a?.shape ? a.shape.goal_side : "–"}</b></div>
-        <div><span>Back line from goal</span><b>{a?.shape ? `${Math.round(a.shape.line_from_goal)} m` : "–"}</b></div>
       </div>
       <p className="note pad0">Running numbers count players while they're on camera. Speeds come from tracked positions, so they're estimates.</p>
     </div>

@@ -7,7 +7,7 @@ import { markers, teamName } from "./lib/labels.js";
 import PlayerPanel from "./components/PlayerPanel.jsx";
 import { Timeline } from "./components/Timeline.jsx";
 import { Download, Pause, Play } from "./components/icons.jsx";
-import { indexAt, loadIndex, loadRun } from "./lib/data.js";
+import { loadIndex, loadRun } from "./lib/data.js";
 import {
   applyCorrections, countCorrections, downloadCorrections, emptyCorrections, loadCorrections, saveCorrections,
 } from "./lib/corrections.js";
@@ -131,11 +131,12 @@ export default function App() {
   const homeName = teamName(run, "home"), awayName = teamName(run, "away");
   const nCorr = countCorrections(corrections);
   const toggle = (k) => setLayers((l) => ({ ...l, [k]: !l[k] }));
-  // the player section follows the selected player, else the most recent player on the ball
-  let focusId = selected;
-  if (focusId == null) {
-    for (let k = indexAt(run.analytics, t); k >= 0; k--) if (run.analytics[k].carrier != null) { focusId = run.analytics[k].carrier; break; }
-  }
+  // clicking a player opens his breakdown in the Players tab; clicking him again lets go
+  const pick = (id) => {
+    if (id == null || id === selected) { setSelected(null); return; }
+    setSelected(id);
+    setTab("players");
+  };
 
   return (
     <div className="app" style={{ "--home": markers(run).home.hex, "--away": markers(run).away.hex }}>
@@ -164,13 +165,13 @@ export default function App() {
           {mode === "video" ? (
             <main className="stage">
               <Stage
-                run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+                run={run} t={t} layers={layers} selectedId={selected} onPick={pick}
                 videoRef={videoRef} videoSrc={`/runs/${run.name}/${m.video}`}
                 onVideoError={() => setMode("pitch")}
               />
             </main>
           ) : (
-            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={pick}
               homeName={homeName} awayName={awayName} />
           )}
 
@@ -203,7 +204,7 @@ export default function App() {
           </div>
 
           {mode === "video" && (
-            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={pick}
               homeName={homeName} awayName={awayName} />
           )}
         </section>
@@ -220,20 +221,16 @@ export default function App() {
             {tab === "overview" ? (
               <Overview run={run} t={t} duration={duration} homeName={homeName} awayName={awayName} />
             ) : tab === "players" ? (
-              <PlayersTab run={run} t={t} selectedId={selected} onPick={setSelected} />
+              <PlayersTab run={run} t={t} selectedId={selected} onPick={pick} homeName={homeName} awayName={awayName}>
+                {selected != null && (
+                  <PlayerPanel key={selected} run={run} id={selected} t={t} duration={duration} onClose={() => setSelected(null)} />
+                )}
+              </PlayersTab>
             ) : (
               <EventsTab run={run} t={t} onSeek={seek} />
             )}
           </section>
 
-          <section className="block playerblock" aria-label="Player">
-            {focusId != null ? (
-              <PlayerPanel key={focusId} run={run} id={focusId} t={t} duration={duration}
-                pinned={selected != null} onClose={() => setSelected(null)} />
-            ) : (
-              <p className="empty pad">Nobody has had the ball yet. Click a player on the video or the live pitch to see their numbers.</p>
-            )}
-          </section>
         </aside>
       </div>
     </div>

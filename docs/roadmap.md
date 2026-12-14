@@ -538,3 +538,51 @@ Same 51 detected passes. The Bundesliga subset (16 passes, everyone in view) is 
 - **From football_analysis (ideas only, no code):** the selected player's speed and distance under his feet on the video. Its 0.2 s speed windows were not used, because they inflate speed with our calibration.
 - **Narrow screens:** below 1000 px the two columns stack and the page scrolls.
 - **Clean-up:** the old stats strip, the space-control map, the correction form and 73 orphaned CSS rules were removed. The impeccable detector reports no findings.
+
+### Referee markers on the live pitch (2026-12-13, Danny's recording)
+- **Problem:** the linesmen jumped off the touchline and flickered.
+  - The far linesman is tiny on a wide camera; his foot point projected anywhere from 6 m inside to 11 m outside the touchline, with jumps up to 13 m.
+  - The near linesman is below the picture for most of 08fd33.
+  - One detection projected 600 m off the pitch.
+- **Fix (viewer):**
+  - median position over ±0.6 s per referee;
+  - detections more than 8 m off the pitch dropped;
+  - referees within 4 m of a touchline drawn on it (linesmen patrol it).
+- **Before → after:**
+
+| Clip | 95th-percentile jump | Appear/vanish events | Drawn beyond the touchline |
+|---|---|---|---|
+| 08fd33 | 5.3 → 0.7 m | 44 → 2 | 125 → 0 |
+| 2e57b9 | 3.3 → 0.6 m | 51 → 14 | 48 → 0 |
+| SNGS-021 | 3.7 → 0.9 m | 66 → 24 | 58 → 0 |
+
+- A linesman out of camera is not invented: he shows only while in view.
+
+### Right column tidy-up and player export (2026-12-13, Danny)
+- **Player breakdown:** lives only in the Players tab. Clicking a player on the video, the live pitch or the table opens it there; clicking the same player again (or Esc, or "← All players") closes it. The Overview and Events tabs no longer repeat it.
+- **Players tab:** filter by kit (All / White kit / Green kit, with counts).
+- **Overview bars:** each row is now one bar split by each kit's share of the pair, with a tick at an even split. Before, two bars were each scaled to the larger value, so 0.84 against 0.88 km looked meaningless.
+- **Export CSV:** in the player panel. One row per tracked moment (time, x, y, speed, cumulative distance, on the ball), then a totals block. It replaces the "lost the ball / received offside" lines.
+- **Sprint check (Danny: G3 08fd33 @ 0:25):** the data shows G3 at about 19–20 km/h over 0:24–0:26, which is high-intensity, not sprint speed. He reached 25.3 km/h for a single second at 0:27.
+  - The viewer counts a sprint only when over 25.2 km/h is held for two consecutive seconds, because single-second readings on this footage are noisy (a typical player shows 27 km/h).
+
+- **Stats trimmed (Danny):** removed high-intensity distance, the per-minute figures and offside passes from the Overview and player panel. Sprints stay.
+- **Ball share (new):** of the time his team had the ball at someone's feet, the percentage it was him. It is in the player panel (with seconds on the ball), the Players table (sortable "Ball %") and the CSV. Cross-checked: W13 @ 0:20 had 2.5 s of White's 9.4 s on the ball (26%), matching the viewer.
+- **Heat map:** Gaussian density (sigma 3 m), drawn smooth with a blur, warming from the team colour to white where the player spent most time. Square cells are gone.
+
+### Offside line: only when certain (2026-12-14, Danny)
+- **Removed:** "Defenders goal-side" and "Back line from goal" are no longer shown. "This moment" keeps pressure on the ball.
+- **When the line is drawn:** only when the second-last defender is certain. Either exactly ten outfield defenders are on screen (more means a duplicated track), or at least a back four is on screen and the camera covers the whole pitch width from the deepest of them to 20 m towards goal (`offside.covers_behind`). Danny's suggestion: "if you see the last defenders on screen, create the line".
+- **Steadiness:** the line is kept only where it holds for 0.5 s either side. Moments with nobody on the ball don't count against it.
+- **Ball in flight:** while the ball travels (up to 1.5 s, same attack both sides), the line stays up, interpolated between its two certain ends. These bridged moments are marked and never used to judge a pass offside.
+- **Result:**
+
+| Clip | Line on/off switches | Moments with a line |
+|---|---|---|
+| 08fd33 | 32 → 9 | 285 → 253 |
+| 2e57b9 | 22 → 10 | 231 → 203 |
+
+- **What remains:** mostly the line moving to the other end at a turnover.
+- **SoccerNet:** the tight camera almost never shows the back line fully, so those clips now show essentially no offside line (SNGS-023: 4 moments). By the "100% sure" rule this is intended. `eval/offside.py` therefore has almost nothing left to score on SoccerNet.
+- **Goalkeepers labelled as goalkeepers (Danny, 08fd33: "W12 is the goalkeeper"):** ids the detector labels goalkeeper in at least a quarter of their frames are tagged "GK W" / "GK G" (kit initial) on the live pitch, the Players table, the Events list, the player panel ("White kit goalkeeper") and the CSV, and are left out of the outfield numbering. Outfield tags renumber (08fd33's old W13 is now W12).
+  - **Known gap:** when tracking splits a keeper into two fragments (08fd33's keeper has a 6-frame second fragment; 2e57b9 has two per side), the table shows two "GK W" rows. That's the identity problem, logged for the vision work.

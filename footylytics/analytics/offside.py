@@ -42,6 +42,25 @@ def view_depth(H: np.ndarray, image_size: tuple[int, int], direction: float, pit
     return float((xy[on, 0] * direction).max())
 
 
+def covers_behind(H: np.ndarray, image_size: tuple[int, int], direction: float, x_from: float, x_to: float,
+                  pitch_half_w: float = 34.0) -> bool:
+    """Does the camera show the whole pitch width between x_from and x_to (oriented metres)?
+
+    Then no defender can be standing there off camera. H maps image -> pitch; points are
+    mapped back into the image and must all land inside it.
+    """
+    from footylytics.calib.verify import to_image
+
+    w, h = image_size
+    xs = np.linspace(x_from, x_to, 6) * direction
+    ys = np.linspace(-pitch_half_w, pitch_half_w, 7)
+    pts = np.array([[x, y, 1.0] for x in xs for y in ys]) @ to_image(np.asarray(H, float)).T
+    if (pts[:, 2] <= 1e-9).any():
+        return False
+    px = pts[:, :2] / pts[:, 2:3]
+    return bool(((px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)).all())
+
+
 def sure_line_x(defenders: np.ndarray, keeper_seen: bool, view_x: float | None,
                 ball_x: float | None = None) -> float | None:
     """The offside line only when the last defender is certainly in view, else None.

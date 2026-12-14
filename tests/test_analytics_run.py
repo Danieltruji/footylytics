@@ -128,3 +128,22 @@ def test_never_offside_in_own_half():
 
     line = offside_line_x(np.array([[-30.0, 0], [-10.0, 0]]), ball_x=-15.0)   # all defenders in attackers' own half
     assert line == 0.0 and not offside_attackers(np.array([[-1.0, 0]]), line)[0]
+
+
+def test_ring_leaves_the_passer_while_the_ball_travels_but_possession_stays():
+    frames = []
+    for k in range(30):
+        ball = [10.5, 0] if k < 15 else [10 + (k - 14) * 1.2, (k - 14) * 0.8]   # passed towards player 3 at (25, 10)
+        frames.append(fr(k, base(k), ball))
+    recs, _ = analyze(frames)
+    held = recs[10]
+    assert held["carrier"] == 2 and held["poss"] == "home"
+    in_flight = recs[19]                    # ball about 6 m from the passer, still far from the receiver
+    assert in_flight["carrier"] is None and in_flight["poss"] == "home"
+    assert "options" not in in_flight and "pressure" not in in_flight
+
+
+def test_short_ball_gaps_are_filled_for_possession():
+    frames = [fr(k, base(k), [10.5, 0] if k % 6 else None) for k in range(30)]   # ball missing 1 frame in 6
+    recs, _ = analyze(frames)
+    assert all(r["carrier"] == 2 for r in recs[1:])

@@ -49,3 +49,19 @@ def test_check_grades_and_never_makes_a_good_calibration_worse():
     probe = np.array([[960.0, 800.0], [500.0, 900.0]])
     assert np.abs(apply(H, probe) - apply(H_TRUE, probe)).max() < 1.0
     assert quality in ("good", "low") and cost >= 0
+
+
+def test_a_negative_scale_homography_is_still_in_front_of_the_camera():
+    mask = line_mask(synthetic_frame())
+    flipped = -H_TRUE                               # the same camera, scaled by -1
+    assert line_score(flipped, mask) == pytest.approx(line_score(H_TRUE, mask))
+
+
+def test_grade_rejects_a_collapsed_template_but_not_a_tight_fit():
+    from footylytics.calib.verify import coverage, grade
+
+    shape = (1080, 1920)
+    assert coverage(H_TRUE, shape) > 0.3
+    assert grade(H_TRUE, 5.0, shape) == "good"      # a tight fit is not suspicious by itself
+    squash = np.diag([8.0, 8.0, 1.0]) @ H_TRUE      # the whole pitch shrunk into a sliver of the image
+    assert coverage(squash, shape) < 0.3 and grade(squash, 5.0, shape) == "low"

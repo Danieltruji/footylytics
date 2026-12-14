@@ -402,3 +402,139 @@ The product answer is the viewer's correction tool: a coach picks a player's nam
   - impeccable's defect detector reports no findings;
   - the first-viewport checks pass;
   - the impeccable finish review ended in **ship** after two correction rounds. The fixes: the map now avoids the ball, the clip opens on a real carrier, the timeline sits on the scrub bar, pass rows read as one line, and the data-only marks are larger.
+
+## Danny's review of the viewer (2026-12-11, screen recording)
+Ranked by Danny's priority. Model and vision fixes are in scope again from here.
+
+1. **Passes (top priority).**
+   - Weigh every on-screen option at once, not only the top 3.
+   - The easiest pass was missing (021 @ ~0:26, the closest teammate he was facing).
+   - Options pointed at teammates who weren't on screen (028 @ ~0:11).
+   - Percentages everywhere make it cluttered.
+2. **Offside line.** Often wrong (021 @ 0:11: drawn at halfway while the last defender was further back). Only draw it when the last defender is certainly in view; with players off camera, don't guess.
+3. **Clips.** Use wider footage with all or most players in shot, so offside, passes and space control have the whole picture. Candidates on disk: `data/samples/08fd33_0.mp4`, `2e57b9_0.mp4` (Bundesliga wide camera, like the football_analysis tutorial).
+4. **Space control.** Hard to trust with half the players off camera. Hold off for now.
+5. **Speed.** Fine-tune per-player speed, as in football_analysis (km/h under each player, over short windows). The current carrier speed spikes, e.g. 32 km/h on 026 @ 0:05.8.
+6. **Shots.** Missed a clear shot on target (028 @ ~0:18). Lower priority than passes.
+7. **Overall.** Less clunky: fewer numbers on screen, simpler and more accurate analytics.
+
+**Other things seen in the recording:**
+- On 028 the carrier's team is wrong (a blue player labelled Away).
+- The ball marker and the carrier ring sometimes disagree.
+- The same identity appears twice in the options.
+- Some players have no ellipse.
+- Timeline labels overlap in narrow windows.
+
+**From football_analysis, worth borrowing:** a team decided once per track and locked; ball gaps interpolated across the whole clip; "keep the last team" possession smoothing; speed over 5-frame windows. Not its fixed 4-point pitch mapping. The repo has no licence: ideas only, no code.
+
+### Calibration on the wide Bundesliga camera (2026-12-11)
+The calibrations were fine; two bugs made them look bad.
+
+1. **Sign bug.** A homography is defined only up to scale, sign included. For some camera angles the pitch-to-image inverse came out with a negative scale, so every pitch point looked "behind the camera". In the viewer that hid the offside line and the ball marker, and it broke the line check. Affected frames: 325/375 on 2e57b9, 91 on 08fd33 and 192 on SNGS-024. Fixed in `verify.to_image` and the viewer's `pitchToImage` by normalising by the [2,2] term.
+2. **Cost floor.** The "good" range was 8–11 px of line-fit cost, and the 8 px floor was there to catch collapsed templates. Wide, high cameras fit the lines more tightly (about 6 px) and were rejected. It is replaced by a direct collapse test: the projected template must span at least 30% of the image, with cost under 11 px.
+   - Measured on SoccerNet ground truth (3,614 frames), the new rule matches or beats the old one: median error 1.87 m (was 1.92), and 9.6% of frames off by more than 5 m (was 11.1%). Only 2 of 78 collapses get through.
+
+**Result:** Bundesliga frames graded good went from 278 to 375 (08fd33) and from 52 to 375 (2e57b9). Pass options now appear in 231 of 242 carrier moments on 2e57b9.
+
+`footy recalibrate <clip> <run> --grade-only` re-grades a run from its stored fits without reading the video.
+
+### Second recording (2026-12-11, 5:44 pm)
+1. **The video jumped in size.** The stats strip changed height with its contents ("Nobody has clear control" versus three pass rows, and one- versus two-line labels), and the video resized to fit what was left. **Fixed:**
+   - the strip rows now have fixed heights and the labels always take two lines;
+   - measured: the video stays one size through whole clips at 1440×900 and 1024×768, and no cell content gets cut off.
+2. **Wrong offside line on 2e57b9 @ 0:04.** The deepest defender (white, boxed in the recording) is labelled home, so the line went to the next white defender about 2.5 m upfield.
+   - **Root cause:** "track 1" switches person partway through. Its shirt brightness is about 190 (white) at 0:00 and about 110 (dark) from 0:09. Its team was decided by majority over the whole track.
+   - **Fix (to do):** split a track wherever its shirt colour flips, before teams are decided. The football_analysis "lock team per track" idea alone would lock this error in.
+
+### Teams, ball carrier and offside on the wide clips (2026-12-13)
+1. **Shirt colour.** The fixed "green = grass" rule also removed neon-green kits, so 08fd33's colour groups were lopsided (3,800 against 1,200 samples). The background colour now comes from each crop's own edges.
+   - SoccerNet team accuracy is unchanged: 98.0% per crop, 100% per track, old and new.
+   - On 08fd33 the groups are now even (1,910 / 1,873).
+   - The "decide by corners" idea comes from football_analysis, written as our own code.
+2. **Tracks split at tracker swaps.** When a track's shirt colour changes team for at least 1 s, it is split there and fingerprints and jersey reads follow the split.
+   - 2e57b9: 3 splits, all real swaps checked by eye, including the 0:04 offside case. 08fd33: 0 splits.
+   - Locking a team per track (football_analysis) would have locked these errors in.
+3. **Ring only at the ball.** The team keeps possession while a pass travels, but the player ring shows only within 2.5 m of the ball. Ball gaps up to 1.5 s are filled within a shot.
+   - Ring more than 3 m from the ball: 59 → 0 (2e57b9) and 94 → 0 (08fd33).
+   - The viewer shows "Ball travelling · <team> in possession".
+4. **Offside line, keeper-aware and only when sure.**
+   - With the keeper in view: the second-last defender.
+   - With the keeper off camera: the deepest outfield defender (keeper assumed behind), but only if the camera shows 5 m of pitch beyond him.
+   - Otherwise no line.
+   - 2e57b9 @ 0:04 now runs through the deepest defender.
+   - **SoccerNet eval:** SoccerNet labels only on-screen players, so its truth repeats the off-camera-keeper mistake. `eval/offside.py` now also reports frames with the defending keeper visible, where the truth is reliable. There, within 2 m went 32% → 43% and the median 2.98 → 2.80 m.
+   - **Against all SoccerNet frames:** median 0.79 → 1.30 m, but those frames reward the old, wrong rule.
+   - 8% fewer lines drawn; flag agreement 94% → 95%.
+
+### Pass options: baseline measurement (2026-12-13)
+`eval/passes.py`: for each detected pass, was the actual receiver the top option shown just before the pass, or among the 3 shown?
+- 51 judged passes across both Bundesliga runs and SNGS-021..030.
+- Results:
+
+| | Hit rate |
+|---|---|
+| Top option right | 8% |
+| Receiver among the 3 shown | 24% |
+| Nearest teammate (baseline) | 8% |
+| One random teammate | 9% |
+| Three random teammates | 27% |
+
+- **Conclusion:** today's options are no better than chance at predicting the pass. They rank by "expected value gained", not by "where is this player likely to pass".
+- The receiver was on screen at the judged moment only 67% of the time (SoccerNet's tight camera).
+- **Caveats:** the passes are the pipeline's own detections, not hand-labelled; 51 is a small sample.
+
+### Directional pass model: measured (2026-12-13)
+Same 51 detected passes. The Bundesliga subset (16 passes, everyone in view) is the fairer test. Factors were added one at a time, with values set by reasoning, not fitted.
+
+| Variant | All: top-1 | All: among 3 | Bundesliga: top-1 | Bundesliga: among 3 |
+|---|---|---|---|---|
+| Old (expected value gained) | 8% | 24% | 6% | 38% |
+| Completion chance only | 16% | 25% | 38% | 56% |
+| **+ carrier's direction** | **20%** | 35% | **50%** | 69% |
+| + pass length | 8% | 35% | 12% | 75% |
+| + receiver running | 16% | 31% | 38% | 69% |
+| + forward progress | 12% | 31% | 25% | 62% |
+| All factors | 14% | 41% | 31% | 75% |
+| Baselines (all) | nearest 8%, random 9% | random 3: 27% | nearest 12%, random 13% | random 3: 39% |
+| Baselines (Bundesliga) | | | nearest 12%, random 13% | random 3: 39% |
+
+- **Direction is the one factor with a clear signal.** Completion plus direction gets the receiver first in 8 of 16 Bundesliga passes, against about 2 for random.
+- **Small sample.** One pass is 6 points on the Bundesliga subset, so the differences between the other variants are noise.
+- **Not proof of a useful on-screen prediction.** The test sample is too small to show that.
+- **Decision (Danny):** pass percentages and pass lines come off the screen; passes are hard to predict, and about half right isn't good enough to label every pass.
+  - The model stays in the analytics (completion + direction; length, runs and forward switched off) for later use.
+  - The viewer shows actual passes instead: per-team pass counts, and the carrier's passes made, received and balls lost.
+  - The player panel adds pass completion (est.) = passes / (passes + balls lost).
+  - The "Passes" layer toggle became "Pressure".
+
+### Viewer layout and team naming (2026-12-13)
+- **New layout (Danny's reference, with the live pitch and player section swapped):**
+  - left: the video, its controls and timeline, then the live pitch;
+  - right: Overview / Players / Events tabs, then the selected player.
+- **Live pitch:** top-down, with both teams, keepers (squares), referee (diamond), ball, offside line, team-shape outlines, 2 s movement trails and player tags, plus on-the-ball and each team's width × depth. It replaces the space-control map.
+- **Correction tool:** taken off the screen at Danny's request. `footy correct` and saved corrections still work.
+- **Teams named by kit, not home/away:** the footage can't tell you which side is home.
+  - `footy kits <clip> <run>` (also run in `footy process`) measures each team's typical shirt colour and names it: White, Green, Navy, Blue and so on.
+  - The viewer says "White kit" / "Green kit", with a swatch of the measured colour.
+  - Markers are red and blue; a red- or blue-ish kit gets the matching marker.
+  - Player tags use the kit initial (W7, G3).
+
+### Viewer rebuild: overview, players, events, player panel (2026-12-13)
+- **Timeline:** shows possession only. Coloured spells per kit, click to jump; pass, turnover and shot marks removed (Danny).
+- **Overview tab:**
+  - "Up to now" or "Whole clip", a possession bar, and kit-against-kit rows: distance, metres per minute, high-intensity distance, sprints, passes, offside passes, turnovers, shots, xG, width, depth, players on screen;
+  - "This moment": pressure, defenders goal-side, back line.
+  - Cross-checked against an independent Python recomputation on 08fd33 @ 0:20; all values matched.
+- **Players tab:** a sortable table of everyone tracked; a row opens the player.
+- **Events tab:** passes, lost balls and shots, filterable, click to jump.
+- **Player panel:**
+  - now, distance, per minute, high-intensity, sprints, top speed, touches, passes;
+  - speed over time as one continuous line, with the 19.8 and 25.2 km/h guides;
+  - a heat map.
+  - It follows the player on the ball unless one is selected. W13 @ 0:20 matched the Python recomputation (50 m, 11.0 km/h, 2 touches).
+- **Speed rules (`viewer/src/lib/speed.js`, shared by the Overview and player panel):**
+  - speed is measured over 1 s steps; top speed and sprints need the speed held for 2 steps.
+  - Half-second steps with the single highest reading put a typical player's top speed at 32 km/h (tracking noise). The new rules give about 18 km/h, with the fastest at 25 km/h. There's no ground truth for speed, so these are labelled estimates.
+- **From football_analysis (ideas only, no code):** the selected player's speed and distance under his feet on the video. Its 0.2 s speed windows were not used, because they inflate speed with our calibration.
+- **Narrow screens:** below 1000 px the two columns stack and the page scrolls.
+- **Clean-up:** the old stats strip, the space-control map, the correction form and 73 orphaned CSS rules were removed. The impeccable detector reports no findings.

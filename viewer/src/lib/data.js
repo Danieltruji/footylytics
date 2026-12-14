@@ -52,6 +52,11 @@ export function analyticsAt(analytics, t) {
   return k < 0 ? null : analytics[k];
 }
 
+/** The ball to draw: the analysis's cleaned ball (false detections removed) when the run has it, else the raw track. */
+export function ballAt(a, frame) {
+  return a && "ball" in a ? a.ball : frame?.ball ?? null;
+}
+
 /** The most recent event of a type at or before t. */
 export function lastEvent(events, t, type) {
   let e = null;

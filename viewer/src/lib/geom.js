@@ -14,6 +14,16 @@ export function invert3(m) {
   ];
 }
 
+/** Pitch -> image for a stored image -> pitch homography H: its inverse, scaled so the depth
+ *  term is positive. Some camera angles invert to a negative scale, and then every point
+ *  would look as if it were behind the camera (no offside line, no ball marker). */
+export function pitchToImage(H) {
+  const m = invert3(H);
+  if (!m || Math.abs(m[2][2]) < 1e-12) return null;
+  const s = m[2][2];
+  return m.map((row) => row.map((v) => v / s));
+}
+
 /** Apply a 3x3 homography to a point; null if it lands behind the camera. */
 export function project(H, x, y) {
   const X = H[0][0] * x + H[0][1] * y + H[0][2];

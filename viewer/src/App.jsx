@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Stage from "./components/Stage.jsx";
-import Minimap from "./components/Minimap.jsx";
+import LivePitch from "./components/LivePitch.jsx";
+import Overview from "./components/Overview.jsx";
+import { EventsTab, PlayersTab } from "./components/Tabs.jsx";
+import { markers, teamName } from "./lib/labels.js";
 import PlayerPanel from "./components/PlayerPanel.jsx";
-import { OnBall, Stats, Timeline } from "./components/Cards.jsx";
+import { Timeline } from "./components/Timeline.jsx";
 import { Download, Pause, Play } from "./components/icons.jsx";
-import { loadIndex, loadRun } from "./lib/data.js";
+import { indexAt, loadIndex, loadRun } from "./lib/data.js";
 import {
   applyCorrections, countCorrections, downloadCorrections, emptyCorrections, loadCorrections, saveCorrections,
 } from "./lib/corrections.js";
@@ -21,8 +24,9 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [mode, setMode] = useState("pitch");
-  const [layers, setLayers] = useState({ line: true, options: true, names: true });
+  const [layers, setLayers] = useState({ line: true, pressure: true, names: true });
   const [selected, setSelected] = useState(null);
+  const [tab, setTab] = useState("overview");
   const videoRef = useRef(null);
   const clock = useRef({ last: 0 });
 
@@ -48,7 +52,10 @@ export default function App() {
   useEffect(() => {
     if (!raw) return;
     // the run-up to the first detected pass: the passer is a tracked player, not whoever is nearest the ball
-    const pass = raw.events.find((e) => e.type === "pass" && e.from_id != null);
+    // the run-up to the first pass after 5 s: the passer is a tracked player, and the "up to now"
+    // statistics already have a few seconds behind them on the opening screen
+    const pass = raw.events.find((e) => e.type === "pass" && e.from_id != null && e.t >= 5)
+      || raw.events.find((e) => e.type === "pass" && e.from_id != null);
     const lead = pass && raw.analytics.find((r) => r.t >= pass.t - 1.5 && r.carrier === pass.from_id && r.options?.length);
     const start = lead?.t ?? raw.analytics.find((r) => r.carrier != null && r.options?.length)?.t ?? 0;
     setT(start);
@@ -103,8 +110,12 @@ export default function App() {
   // keyboard: space plays, arrows step a frame
   useEffect(() => {
     const key = (e) => {
-      if (e.target.closest("input, select, textarea")) return;
-      if (e.code === "Space") { e.preventDefault(); setPlaying((p) => !p); }
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input, select, textarea")) return;
+      if (e.code === "Space") {
+        if (el?.closest("button")) return;            // space on a focused button presses that button
+        e.preventDefault(); setPlaying((p) => !p);
+      }
       if (e.code === "ArrowRight") seek(t + 0.08);
       if (e.code === "ArrowLeft") seek(t - 0.08);
       if (e.code === "Escape") setSelected(null);
@@ -117,12 +128,17 @@ export default function App() {
   if (!run) return <div className="loading">Loading match…</div>;
 
   const m = run.manifest;
-  const homeName = m.home || "Home", awayName = m.away || "Away";
+  const homeName = teamName(run, "home"), awayName = teamName(run, "away");
   const nCorr = countCorrections(corrections);
   const toggle = (k) => setLayers((l) => ({ ...l, [k]: !l[k] }));
+  // the player section follows the selected player, else the most recent player on the ball
+  let focusId = selected;
+  if (focusId == null) {
+    for (let k = indexAt(run.analytics, t); k >= 0; k--) if (run.analytics[k].carrier != null) { focusId = run.analytics[k].carrier; break; }
+  }
 
   return (
-    <div className="app">
+    <div className="app" style={{ "--home": markers(run).home.hex, "--away": markers(run).away.hex }}>
       <header className="topbar">
         <div className="brand">Footy<b>lytics</b></div>
         {index?.length > 1 ? (
@@ -138,62 +154,88 @@ export default function App() {
           <div className="corr" role="status">
             <span><b>{nCorr}</b> correction{nCorr > 1 ? "s" : ""} applied</span>
             <button className="btn" onClick={() => downloadCorrections(corrections)}><Download /> Export</button>
-            <button className="btn quiet" onClick={() => updateCorrections(emptyCorrections(run.name))}>Clear</button>
+            <button className="btn" onClick={() => updateCorrections(emptyCorrections(run.name))}>Clear</button>
           </div>
         )}
       </header>
 
-      <main className={`stage ${mode}`}>
-        <Stage
-          run={run} t={t} mode={mode} layers={layers} selectedId={selected} onPick={setSelected}
-          videoRef={videoRef} videoSrc={m.video ? `/runs/${run.name}/${m.video}` : undefined}
-          onVideoError={() => setMode("pitch")}
-        >
-          <Minimap run={run} t={t} homeName={homeName} awayName={awayName} defaultOpen={mode === "video" && window.innerWidth > 950} key={mode} />
-        </Stage>
-      </main>
-
-      {selected != null && (
-        <PlayerPanel
-          key={selected} run={run} id={selected} corrections={corrections}
-          onChange={updateCorrections} onClose={() => setSelected(null)}
-        />
-      )}
-
-      <footer className="dock">
-        <section className="readout" aria-label="Live statistics">
-          <OnBall run={run} t={t} homeName={homeName} awayName={awayName} />
-          <Stats run={run} t={t} homeName={homeName} awayName={awayName} />
-        </section>
-        <div className="controls">
-          <button className="iconbtn play" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"}>
-            {playing ? <Pause /> : <Play />}
-          </button>
-          <div className="scrub">
-            <Timeline run={run} duration={duration} onSeek={seek} />
-            <input
-              type="range" min="0" max={duration} step="0.04" value={t} style={{ "--p": `${(t / duration) * 100}%` }}
-              onChange={(e) => seek(Number(e.target.value))} aria-label="Scrub through the clip"
-            />
-          </div>
-          <span className="clock">{fmt(t)} / {fmt(duration)}</span>
-          <button className="pill" onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))} aria-label={`Playback speed ${speed}×, change`}>{speed}×</button>
-          <span className="divider" />
-          <div className="group" role="group" aria-label="Overlay layers">
-            <button className="pill" onClick={() => toggle("line")} aria-pressed={layers.line}>Offside line</button>
-            <button className="pill" onClick={() => toggle("options")} aria-pressed={layers.options}>Passes</button>
-            <button className="pill" onClick={() => toggle("names")} aria-pressed={layers.names}>Names</button>
-          </div>
-          {m.video && (
-            <>
-              <span className="divider" />
-              <button className="pill" onClick={() => setMode((x) => (x === "video" ? "pitch" : "video"))}>
-                {mode === "video" ? "Pitch view" : "Video view"}
-              </button>
-            </>
+      <div className="cols">
+        <section className={`leftcol ${mode}`} aria-label="Match video and live pitch">
+          {mode === "video" ? (
+            <main className="stage">
+              <Stage
+                run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+                videoRef={videoRef} videoSrc={`/runs/${run.name}/${m.video}`}
+                onVideoError={() => setMode("pitch")}
+              />
+            </main>
+          ) : (
+            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+              homeName={homeName} awayName={awayName} />
           )}
-        </div>
-      </footer>
+
+          <div className="transport">
+            <div className="controls">
+              <button className="iconbtn play" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"}>
+                {playing ? <Pause /> : <Play />}
+              </button>
+              <span className="clock">{fmt(t)} / {fmt(duration)}</span>
+              <button className="pill" onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))} aria-label={`Playback speed ${speed}×, change`}>{speed}×</button>
+              <span className="spacer" />
+              <div className="group" role="group" aria-label="Overlay layers">
+                <button className="pill" onClick={() => toggle("line")} aria-pressed={layers.line}>Offside line</button>
+                <button className="pill" onClick={() => toggle("pressure")} aria-pressed={layers.pressure}>Pressure</button>
+                <button className="pill" onClick={() => toggle("names")} aria-pressed={layers.names}>Names</button>
+              </div>
+              {m.video && (
+                <button className="pill" onClick={() => setMode((x) => (x === "video" ? "pitch" : "video"))}>
+                  {mode === "video" ? "Pitch view" : "Video view"}
+                </button>
+              )}
+            </div>
+            <div className="scrub">
+              <Timeline run={run} duration={duration} onSeek={seek} homeName={homeName} awayName={awayName} />
+              <input
+                type="range" min="0" max={duration} step="0.04" value={t} style={{ "--p": `${(t / duration) * 100}%` }}
+                onChange={(e) => seek(Number(e.target.value))} aria-label="Scrub through the clip"
+              />
+            </div>
+          </div>
+
+          {mode === "video" && (
+            <LivePitch run={run} t={t} layers={layers} selectedId={selected} onPick={setSelected}
+              homeName={homeName} awayName={awayName} />
+          )}
+        </section>
+
+        <aside className="rightcol" aria-label="Match overview and player">
+          <section className="block overview">
+            <div className="tabs" role="tablist" aria-label="Match views">
+              {["overview", "players", "events"].map((k) => (
+                <button key={k} role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
+                  {k[0].toUpperCase() + k.slice(1)}
+                </button>
+              ))}
+            </div>
+            {tab === "overview" ? (
+              <Overview run={run} t={t} duration={duration} homeName={homeName} awayName={awayName} />
+            ) : tab === "players" ? (
+              <PlayersTab run={run} t={t} selectedId={selected} onPick={setSelected} />
+            ) : (
+              <EventsTab run={run} t={t} onSeek={seek} />
+            )}
+          </section>
+
+          <section className="block playerblock" aria-label="Player">
+            {focusId != null ? (
+              <PlayerPanel key={focusId} run={run} id={focusId} t={t} duration={duration}
+                pinned={selected != null} onClose={() => setSelected(null)} />
+            ) : (
+              <p className="empty pad">Nobody has had the ball yet. Click a player on the video or the live pitch to see their numbers.</p>
+            )}
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

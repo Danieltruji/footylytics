@@ -166,6 +166,13 @@ def _possession(frames, pos, t, side_of) -> list[int | None]:
 
 
 OFFSIDE_WINDOW_S = 0.25   # judge a pass's offside on the nearest trusted frame within this time of the pass
+FULL_BACK_LINE = 10       # all ten outfield defenders on screen: the line is certain
+BACK_LINE_MIN = 4         # otherwise at least a back four, and the camera must show the whole pitch width
+                          # from the deepest of them to BEHIND_M towards goal, so nobody deeper is off camera
+BEHIND_M = 20.0
+LINE_HOLD_S = 0.5         # and it must hold this long either side (moments with no possession don't count)
+LINE_BRIDGE_S = 1.5       # while the ball travels (nobody on it), keep a certain line up this long between
+                          # two certain ends of the same attack, so it doesn't blink; never used to judge passes
 DIRECTION_SURE_M = 2.0    # teams' average depths must differ by this much to trust the direction
 
 
@@ -296,7 +303,17 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
         # offside line of the defending team, and attackers beyond it
         keeper_seen = any(i in gk for i in opp)
         view_x = offside.view_depth(np.asarray(f["homography"]), image_size, float(d), pitch.half_l, pitch.half_w)
-        line = offside.sure_line_x(Po, keeper_seen, view_x, ball_x=float(ball[0])) if opp and sure else None
+        # Danny's rule: only when 100% sure. Exactly ten outfield defenders on screen (more means a duplicated
+        # track), or a back four with the camera covering the full width behind the deepest of them.
+        out_def = [i for i in opp if i not in gk]
+        certain = len(out_def) == FULL_BACK_LINE
+        if not certain and len(out_def) >= BACK_LINE_MIN:
+            deepest = max(float(here[i][0] * d) for i in out_def)
+            certain = offside.covers_behind(np.asarray(f["homography"]), image_size, float(d), deepest,
+                                            min(deepest + BEHIND_M, pitch.half_l), pitch.half_w)
+        rec["_judged"] = True
+        line = (offside.sure_line_x(Po, keeper_seen, view_x, ball_x=float(ball[0]))
+                if opp and sure and certain else None)
         if line is not None:
             beyond = offside.offside_attackers(Pm, line)
             rec["line_x"] = round(float(line * d), 2)
@@ -338,7 +355,40 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
     # Law 11: offside is judged at the moment a teammate plays the ball. A pass whose receiver was
     # in an offside position at that moment, and who then receives it (involvement), is an offside offence.
     # Standing beyond the line at other times is not an offence and is never labelled one.
-    lined = [r for r in out if r.get("line_x") is not None]
+    # keep a line only where it is certain for LINE_HOLD_S either side: no line that flickers in and out
+    judged = [r.pop("_judged", False) for r in out]
+    certain = [r.get("line_x") is not None for r in out]
+    ts = [r["t"] for r in out]
+    for k, r in enumerate(out):
+        if not certain[k]:
+            continue
+        j0, j1 = k, k
+        while j0 > 0 and ts[k] - ts[j0 - 1] <= LINE_HOLD_S:
+            j0 -= 1
+        while j1 + 1 < len(out) and ts[j1 + 1] - ts[k] <= LINE_HOLD_S:
+            j1 += 1
+        if not all(c for c, j in zip(certain[j0:j1 + 1], judged[j0:j1 + 1], strict=True) if j):
+            r.pop("line_x", None)
+            r.pop("beyond", None)
+    # bridge short possession gaps between two certain lines of the same attack
+    k = 0
+    while k < len(out):
+        if out[k].get("line_x") is not None:
+            k += 1
+            continue
+        j = k
+        while j < len(out) and out[j].get("line_x") is None:
+            j += 1
+        a, b = (out[k - 1] if k > 0 else None), (out[j] if j < len(out) else None)
+        gap = out[k:j]
+        if (a and b and a.get("poss") and a.get("poss") == b.get("poss")
+                and b["t"] - a["t"] <= LINE_BRIDGE_S and not any(judged[k:j])):
+            for r in gap:
+                w = (r["t"] - a["t"]) / max(b["t"] - a["t"], 1e-6)
+                r["line_x"] = round(a["line_x"] + (b["line_x"] - a["line_x"]) * w, 2)
+                r["line_bridged"] = True
+        k = j
+    lined = [r for r in out if r.get("line_x") is not None and not r.get("line_bridged")]
     for e in events:
         if e["type"] != "pass":
             continue

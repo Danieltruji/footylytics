@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { markers, nameOf, tagOf, teamName } from "../lib/labels.js";
 import { speedSeries, totals } from "../lib/speed.js";
+import { ballShare } from "../lib/teamstats.js";
 
 const KMH = 3.6;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
 
 const COLS = [
-  { key: "secs", label: "On cam", unit: "s", fmt: (v) => Math.round(v) },
+  { key: "share", label: "Ball %", unit: "% of team's time on the ball", fmt: (v) => (v == null ? "–" : Math.round(100 * v)) },
   { key: "dist", label: "Dist", unit: "m", fmt: (v) => Math.round(v) },
   { key: "top", label: "Top", unit: "km/h", fmt: (v) => (v ? (v * KMH).toFixed(1) : "–") },
   { key: "sprints", label: "Spr", unit: "", fmt: (v) => v },
@@ -16,8 +17,9 @@ const COLS = [
 ];
 
 /** Everyone tracked in the clip so far, both kits, sortable; a row opens that player below. */
-export function PlayersTab({ run, t, selectedId, onPick }) {
+export function PlayersTab({ run, t, selectedId, onPick, homeName, awayName, children }) {
   const [sort, setSort] = useState({ key: "dist", desc: true });
+  const [team, setTeam] = useState("all");
   const step = run.analytics.length > 1 ? (run.analytics.at(-1).t - run.analytics[0].t) / (run.analytics.length - 1) : 0.08;
   const bucket = Math.floor(t * 2);                     // refresh twice a second while playing
   const rows = useMemo(() => {
@@ -33,12 +35,15 @@ export function PlayersTab({ run, t, selectedId, onPick }) {
         had = has;
       }
       const x = totals(speedSeries(run, p.id), tt);
-      return { id: p.id, side: p.side, secs, dist: x.dist, top: x.top, sprints: x.sprints, touches,
+      const b = ballShare(run, p.id, tt);
+      return { id: p.id, side: p.side, secs, share: b.share, dist: x.dist, top: x.top, sprints: x.sprints, touches,
         made: ev.filter((e) => e.type === "pass" && e.from_id === p.id).length,
         received: ev.filter((e) => e.type === "pass" && e.to_id === p.id).length };
     }).filter((r) => r.secs > 0);
   }, [run, bucket, step]);
-  const sorted = [...rows].sort((a, b) => (sort.desc ? b[sort.key] - a[sort.key] : a[sort.key] - b[sort.key]));
+  const shown = rows.filter((r) => team === "all" || r.side === team);
+  const val = (r) => r[sort.key] ?? -1;            // players never on the ball sort below everyone
+  const sorted = [...shown].sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b)));
   const mk = markers(run);
   const head = (c) => (
     <th key={c.key} aria-sort={sort.key === c.key ? (sort.desc ? "descending" : "ascending") : "none"}>
@@ -48,9 +53,30 @@ export function PlayersTab({ run, t, selectedId, onPick }) {
       </button>
     </th>
   );
+  if (children) {          // one player open: his breakdown in place of the table
+    return (
+      <div className="tabbody">
+        <div className="ovbar">
+          <button className="pill" onClick={() => onPick(selectedId)}>← All players</button>
+          <span className="note pad0">Click the player again, or press Esc, to close</span>
+        </div>
+        {children}
+      </div>
+    );
+  }
+  const counts = { all: rows.length, home: rows.filter((r) => r.side === "home").length, away: rows.filter((r) => r.side === "away").length };
   return (
     <div className="tabbody">
-      <p className="note pad0">{rows.length} players tracked so far · click a column to sort, a row to open the player</p>
+      <div className="ovbar">
+        <div className="seg" role="group" aria-label="Show team">
+          {[["all", "All"], ["home", homeName], ["away", awayName]].map(([k, label]) => (
+            <button key={k} className="pill" aria-pressed={team === k} onClick={() => setTeam(k)}>
+              {k !== "all" && <i className="mark" style={{ background: mk[k].hex }} />}{label} {counts[k]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="note pad0">Click a column to sort, a row to open the player</p>
       <table className="ptable">
         <thead><tr><th>Player</th>{COLS.map(head)}</tr></thead>
         <tbody>
@@ -64,7 +90,7 @@ export function PlayersTab({ run, t, selectedId, onPick }) {
           ))}
         </tbody>
       </table>
-      <p className="note pad0">On cam: seconds on camera. Top: fastest speed held for 2 s. Spr: sprints. Tch: touches. Pass / Recv: passes made / received.</p>
+      <p className="note pad0">Ball %: share of his team's time on the ball. Top: fastest speed held for 2 s. Spr: sprints. Tch: touches. Pass / Recv: passes made / received.</p>
     </div>
   );
 }

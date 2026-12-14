@@ -96,3 +96,18 @@ export function summarise(run, k0, k1) {
   out.homePoss = total > 0 ? out.home.possS / total : null;
   return out;
 }
+
+/** Ball share: of the time a player's team had the ball at someone's feet (up to tEnd), how much was him. */
+export function ballShare(run, id, tEnd = Infinity) {
+  const side = run.playersById.get(id)?.side;
+  let mine = 0, team = 0;
+  const an = run.analytics;
+  for (let k = 0; k < an.length && an[k].t <= tEnd; k++) {
+    const c = an[k].carrier;
+    if (c == null || run.playersById.get(c)?.side !== side) continue;
+    const dt = (k + 1 < an.length ? an[k + 1].t : an[k].t + 0.08) - an[k].t;
+    team += dt;
+    if (c === id) mine += dt;
+  }
+  return { mine, team, share: team > 0 ? mine / team : null };
+}

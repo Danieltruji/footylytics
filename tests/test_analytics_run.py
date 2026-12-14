@@ -15,6 +15,11 @@ def fr(k, dets, ball, dt=0.08):
             "detections": dets, "ball": ball, "homography": H}
 
 
+def back_line(n, first_id=40):
+    """n extra away outfield players: wide, goal-side of the play but short of the 30 m defender."""
+    return [p(first_id + i, 20 + i, 28 if i % 2 else -28, "away") for i in range(n)]
+
+
 def base(k):
     """Home keeper on the left (home attacks +x); a simple 2 v 3 in the away half."""
     return [p(1, -50, 0, role="goalkeeper"), p(2, 10, 0), p(3, 25, 10),
@@ -44,7 +49,8 @@ def test_ball_skimming_past_an_opponent_is_not_a_turnover():
 
 
 def test_offside_line_pressure_options_and_shape_are_reported():
-    frames = [fr(k, base(k) + [p(14, 15, 20, "away"), p(15, 15, -20, "away")], [10.5, 0]) for k in range(20)]
+    four = [p(14, 15, 20, "away"), p(15, 15, -20, "away")]
+    frames = [fr(k, base(k) + four + back_line(6), [10.5, 0]) for k in range(20)]
     recs, _ = analyze(frames)
     r = recs[-1]
     assert r["poss"] == "home" and r["carrier"] == 2
@@ -107,6 +113,7 @@ def _pass_frames(receiver_x):
         ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 2.0, 0] if k < 25 else [receiver_x + 0.5, 0])
         dets = [p(1, -50, 0, role="goalkeeper"), p(2, 10, 0), p(3, receiver_x if k < 15 else receiver_x, 0),
                 p(5, -20, 0), p(11, 50, 0, "away", "goalkeeper"), p(12, 30, -5, "away"), p(13, 30, 5, "away")]
+        dets += back_line(8)                     # all ten outfield defenders on screen: the line is certain
         frames.append(fr(k, dets, ball))
     return frames
 
@@ -147,3 +154,30 @@ def test_short_ball_gaps_are_filled_for_possession():
     frames = [fr(k, base(k), [10.5, 0] if k % 6 else None) for k in range(30)]   # ball missing 1 frame in 6
     recs, _ = analyze(frames)
     assert all(r["carrier"] == 2 for r in recs[1:])
+
+
+def test_no_offside_line_unless_all_ten_defenders_are_on_screen():
+    four = [p(14, 15, 20, "away"), p(15, 15, -20, "away")]
+    frames = [fr(k, base(k) + four + back_line(5), [10.5, 0]) for k in range(20)]
+    recs, _ = analyze(frames)                    # nine outfield defenders: one could be off camera
+    assert all(r.get("line_x") is None for r in recs)
+
+
+def test_offside_line_that_would_flicker_is_not_drawn():
+    frames = []
+    for k in range(30):
+        extra = back_line(6) if not 12 <= k < 15 else back_line(5)   # a defender drops out for 3 frames
+        frames.append(fr(k, base(k) + [p(14, 15, 20, "away"), p(15, 15, -20, "away")] + extra, [10.5, 0]))
+    recs, _ = analyze(frames)
+    assert recs[2]["line_x"] == 30.0                                   # steady before the gap
+    assert all(recs[k].get("line_x") is None for k in range(10, 17))   # around the gap: no line
+
+
+def test_line_stays_up_while_the_ball_travels_between_two_certain_moments():
+    from footylytics.analytics import run as R
+
+    recs, _ = analyze(_pass_frames(receiver_x=29))
+    flight = [r for r in recs if 1.36 <= r["t"] <= 1.92]
+    assert flight and all(r.get("line_x") is not None for r in flight)          # no blink during the pass
+    assert all(r.get("line_bridged") for r in flight if r.get("poss") is None)
+    assert R.LINE_BRIDGE_S >= 1.0

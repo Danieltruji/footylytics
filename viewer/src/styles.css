@@ -127,14 +127,15 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .pbar .home { background: var(--home); padding-left: 8px; }
 .pbar .away { background: var(--away); justify-content: flex-end; padding-right: 8px; }
 .cmps { display: grid; gap: 7px; }
-.cmp { display: grid; grid-template-columns: 64px 1fr 128px 1fr 64px; align-items: center; gap: 8px; font-size: 13px; }
+.cmp { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; column-gap: 8px; row-gap: 4px; font-size: 13px; }
 .cmp .v { font-weight: 600; white-space: nowrap; }
 .cmp .v.r { text-align: right; }
 .cmp .k { text-align: center; font-size: 11px; font-weight: 600; color: var(--chalk-2); text-transform: uppercase; letter-spacing: 0.1em; font-stretch: 75%; }
-.cmp .b { height: 4px; background: var(--turf-3); display: flex; }
-.cmp .b.l { justify-content: flex-end; }
-.cmp .b i { display: block; height: 100%; }
-.cmp .b.l i { background: var(--home); } .cmp .b.r i { background: var(--away); }
+.cmp .split { grid-column: 1 / -1; position: relative; display: flex; height: 6px; background: var(--turf-3); }
+.cmp .split i { display: block; height: 100%; }
+.cmp .split .home { background: var(--home); } .cmp .split .away { background: var(--away); }
+.cmp .split .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--chalk); }
+.cmp .split.none .mid { background: var(--chalk-3); }
 .now { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding-top: 12px; border-top: 1px solid var(--seam); font-size: 13px; }
 .now .lab { grid-column: 1 / -1; min-height: 0; }
 .now > div { display: contents; }
@@ -166,7 +167,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .evlist .det { color: var(--chalk-2); text-align: right; }
 .evlist li.future { opacity: 0.5; }
 
-.playerblock .panel { width: auto; border-left: 0; overflow: visible; }
 /* player stats: numbers, speed line, heat map */
 .pstats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 14px; border-top: 1px solid var(--seam); }
 .pstats > div { padding: 9px 10px 10px 0; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--seam); min-width: 0; }
@@ -184,6 +184,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .speedchart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .speedchart .now { stroke: var(--chalk); stroke-width: 1; }
 .heatmap { width: 100%; aspect-ratio: 105 / 68; display: block; border: 1px solid var(--seam); }
+.pexport { margin-top: 14px; display: flex; align-items: center; gap: 12px; }
 
 .stage { position: relative; overflow: hidden; display: grid; place-items: center; container-type: size; background: #000; }
 /* fit the whole frame: as wide as the stage allows, unless the stage's height is the limit */
@@ -238,7 +239,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .pill[aria-pressed="true"] { color: var(--chalk); border-color: var(--chalk); background: var(--turf-2); }
 
 /* ---------- player drawer: narrows the stage instead of covering it ---------- */
-.panel { width: 340px; overflow: auto; padding: 16px; background: var(--turf-1); border-left: 1px solid var(--seam); }
+.panel { width: auto; }
 .panel header { display: flex; gap: 12px; align-items: center; }
 .panel h3 { margin: 0; font-size: 20px; font-weight: 700; font-stretch: 88%; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.03em; }
 .panel .sub { color: var(--chalk-2); font-size: 12px; }

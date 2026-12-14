@@ -25,6 +25,38 @@ export function teamShape(pts) {
   return { depth: Math.max(...xs) - Math.min(...xs), width: Math.max(...ys) - Math.min(...ys) };
 }
 
+const REF_WINDOW_S = 0.6;     // referee positions: median over this many seconds either side (bridges short gaps)
+const LINE_SNAP_M = 4;        // a referee this close to a touchline is a linesman: drawn on the line
+const OFF_PITCH_M = 8;        // detections further than this outside the pitch are projection glitches
+
+/** Referee tracks by id: [{ t, xy }], with off-pitch glitches dropped. */
+function refereeTracks(frames, roles) {
+  const out = new Map();
+  for (const f of frames) for (const d of f.detections) {
+    if (!d.xy || (d.role !== "referee" && roles.get(d.id) !== "referee")) continue;
+    const [x, y] = d.xy;
+    if (Math.abs(x) > PITCH.L / 2 + OFF_PITCH_M || Math.abs(y) > PITCH.W / 2 + OFF_PITCH_M) continue;
+    if (!out.has(d.id)) out.set(d.id, []);
+    out.get(d.id).push({ t: f.t, xy: d.xy });
+  }
+  return out;
+}
+
+/** Steady referee positions at t: per id, the median over REF_WINDOW_S either side; linesmen sit on their touchline. */
+function refereesAt(tracks, t) {
+  const med = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const out = [];
+  for (const pts of tracks.values()) {
+    const near = pts.filter((p) => Math.abs(p.t - t) <= REF_WINDOW_S);
+    if (!near.length) continue;
+    let x = med(near.map((p) => p.xy[0])), y = med(near.map((p) => p.xy[1]));
+    if (Math.abs(y) >= PITCH.W / 2 - LINE_SNAP_M) y = Math.sign(y) * PITCH.W / 2;    // linesmen patrol the touchline
+    x = Math.max(-PITCH.L / 2, Math.min(PITCH.L / 2, x));
+    out.push([x, y]);
+  }
+  return out;
+}
+
 /** Top-down live pitch: both teams, keepers, referee, ball, team shapes and short movement trails. */
 export default function LivePitch({ run, t, layers, selectedId, onPick, homeName, awayName }) {
   const ref = useRef(null);
@@ -35,7 +67,8 @@ export default function LivePitch({ run, t, layers, selectedId, onPick, homeName
   const { frame } = detectionsAt(run.frames, t);
   const players = run.playersById;
   const pos = a ? Object.entries(a.pos || {}).map(([k, v]) => [Number(k), v]) : [];
-  const refs = (frame?.detections || []).filter((d) => d.role === "referee" && d.xy).map((d) => d.xy);
+  const refTracks = useMemo(() => refereeTracks(run.frames, roles), [run.frames, roles]);
+  const refs = refereesAt(refTracks, t);
   const outfield = (side) => pos.filter(([id]) => players.get(id)?.side === side && roles.get(id) !== "goalkeeper").map(([, p]) => p);
   const shapes = { home: teamShape(outfield("home")), away: teamShape(outfield("away")) };
   const carrier = a?.carrier != null ? players.get(a.carrier) : null;

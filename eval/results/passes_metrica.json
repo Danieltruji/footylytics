@@ -1,0 +1,76 @@
+[
+  {
+    "game": 1,
+    "pass": {
+      "logged": 799,
+      "ours": 869,
+      "matched": 675,
+      "recall": 0.845,
+      "precision": 0.777,
+      "timing_median_s": 0.16,
+      "why_extra": {
+        "nothing logged (ball ran past a teammate?)": 73,
+        "wrong passer": 28,
+        "logged as challenge": 25,
+        "logged as ball lost": 24,
+        "right passer, wrong receiver": 23,
+        "logged as recovery": 14,
+        "logged as set piece": 4,
+        "logged as ball out": 3
+      },
+      "why_missed": {
+        "found as turnover": 85,
+        "found, wrong receiver": 23,
+        "found as pass": 8,
+        "found, wrong passer": 5,
+        "not detected": 3
+      }
+    },
+    "turnover": {
+      "logged": 257,
+      "ours": 440,
+      "matched": 178,
+      "recall": 0.693,
+      "precision": 0.405,
+      "timing_median_s": 0.12
+    }
+  },
+  {
+    "game": 2,
+    "pass": {
+      "logged": 964,
+      "ours": 1024,
+      "matched": 828,
+      "recall": 0.859,
+      "precision": 0.809,
+      "timing_median_s": 0.16,
+      "why_extra": {
+        "nothing logged (ball ran past a teammate?)": 54,
+        "logged as ball lost": 39,
+        "right passer, wrong receiver": 35,
+        "wrong passer": 31,
+        "logged as challenge": 19,
+        "logged as recovery": 9,
+        "logged as set piece": 4,
+        "logged as fault received": 3,
+        "logged as shot": 1,
+        "logged as ball out": 1
+      },
+      "why_missed": {
+        "found as turnover": 84,
+        "found, wrong receiver": 35,
+        "found as pass": 14,
+        "found, wrong passer": 2,
+        "found as shot": 1
+      }
+    },
+    "turnover": {
+      "logged": 233,
+      "ours": 408,
+      "matched": 128,
+      "recall": 0.549,
+      "precision": 0.314,
+      "timing_median_s": 0.12
+    }
+  }
+]

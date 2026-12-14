@@ -172,10 +172,13 @@ def _fill_ball(frames: list[dict], t: np.ndarray, ball: list | None = None) -> l
     return out
 
 
-def _possession(frames, pos, t, side_of) -> list[int | None]:
+def _possession(frames, pos, t, side_of) -> tuple[list[int | None], list[int | None]]:
     """Possessor per frame, with hysteresis: a new holder must keep the ball for a few frames,
-    longer if they are on the other team (so a ball skimming past an opponent isn't a turnover)."""
+    longer if they are on the other team (so a ball skimming past an opponent isn't a turnover).
+    Also the player actually touching the ball (nearest within POSS_RADIUS) per frame: possession
+    is held POSS_HOLD_S after the ball leaves, so the touches, not possession, say when a pass was played."""
     out: list[int | None] = []
+    touch: list[int | None] = []
     cur, cand, streak, last_seen = None, None, 0, -1e9
     for k, f in enumerate(frames):
         ball = None if f["ball"] is None else np.asarray(f["ball"], float)
@@ -202,7 +205,8 @@ def _possession(frames, pos, t, side_of) -> list[int | None]:
         elif t[k] - last_seen > POSS_HOLD_S:
             cur = None
         out.append(cur)
-    return out
+        touch.append(near)
+    return out, touch
 
 
 OFFSIDE_WINDOW_S = 0.25   # judge a pass's offside on the nearest trusted frame within this time of the pass
@@ -236,21 +240,26 @@ def attack_direction(frames: list[dict], pos: dict, side_of: dict, gk: set) -> t
     return (1 if gap > 0 else -1), abs(gap) >= DIRECTION_SURE_M
 
 
-def _events(frames, poss, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) -> list[dict]:
+def _events(frames, poss, touch, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) -> list[dict]:
     events = []
-    prev, prev_k = None, None
+    prev, prev_k, last_touch = None, None, None
     for k, who in enumerate(poss):
         if who is not None and prev is not None and who != prev:
             kind = "pass" if side_of.get(who) == side_of.get(prev) else "turnover"
-            a, b = pos[prev][prev_k], pos[who][k]
-            ev = {"t": float(t[prev_k]), "type": kind, "from_id": prev, "to_id": who, "team": side_of.get(prev)}
+            kp = last_touch if last_touch is not None else prev_k     # the pass is played at his last touch
+            a, b = pos[prev][kp], pos[who][k]
+            ev = {"t": float(t[kp]), "type": kind, "from_id": prev, "to_id": who, "team": side_of.get(prev)}
             if not (np.isnan(a[0]) or np.isnan(b[0])):
-                d = home_dir[prev_k] if side_of.get(prev) == "home" else -home_dir[prev_k]
+                d = home_dir[kp] if side_of.get(prev) == "home" else -home_dir[kp]
                 ev["length_m"] = round(float(np.linalg.norm(b - a)), 1)
                 ev["forward_m"] = round(float((b[0] - a[0]) * d), 1)
             events.append(ev)
         if who is not None:
+            if who != prev:
+                last_touch = None
             prev, prev_k = who, k
+        if prev is not None and touch[k] == prev:
+            last_touch = k
     # shots: fast, sustained, consistent ball motion from within range, aimed at the goal mouth
     balls = [None if f["ball"] is None else np.asarray(f["ball"], float) for f in frames]
     last_shot = -1e9
@@ -297,6 +306,26 @@ def _oriented(ids, here, vel, k, d):
     return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
 
 
+def _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch):
+    """Who has the ball each frame, the passes / turnovers / shots, and the ball to draw."""
+    seen = clean_ball(frames, t, pitch)      # possession and events: only a ball really seen, and possible
+    ball_of = _fill_ball(frames, t, seen)    # drawing and "at his feet": short gaps filled
+    seen_frames = [{**f, "ball": b} for f, b in zip(frames, seen, strict=True)]
+    poss, touch = _possession(seen_frames, pos, t, side_of)
+    return poss, _events(seen_frames, poss, touch, side_of, pos, t, home_dir, xg, pitch), ball_of
+
+
+def detect_events(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None) -> list[dict]:
+    """Only possession and events, exactly as `analyze` finds them (for scoring against labelled data)."""
+    xg = xg or XGModel.load(XG_PATH)
+    roles = roles_of(frames)
+    pos, _, t = _smooth_tracks(frames, roles)
+    side_of = _side_of(frames, roles)
+    gk = {i for i, r in roles.items() if r == "goalkeeper"}
+    hd, _ = attack_direction(frames, pos, side_of, gk)
+    return _possession_and_events(frames, pos, t, side_of, np.full(len(frames), hd), xg, pitch)[1]
+
+
 def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
             image_size: tuple[int, int] = (1920, 1080)) -> tuple[list[dict], list[dict]]:
     xg = xg or XGModel.load(XG_PATH)     # fitted on StatsBomb open data (scripts/train_xg.py); prior if missing
@@ -307,11 +336,7 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
     gk = {i for i, r in roles.items() if r == "goalkeeper"}
     hd, sure = attack_direction(frames, pos, side_of, gk)
     home_dir = np.full(len(frames), hd)
-    seen = clean_ball(frames, t, pitch)      # possession and events: only a ball really seen, and possible
-    ball_of = _fill_ball(frames, t, seen)    # drawing and "at his feet": short gaps filled
-    seen_frames = [{**f, "ball": b} for f, b in zip(frames, seen, strict=True)]
-    poss = _possession(seen_frames, pos, t, side_of)
-    events = _events(seen_frames, poss, side_of, pos, t, home_dir, xg, pitch)
+    poss, events, ball_of = _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch)
     if not sure:   # without a trusted direction, shots and forward metres can't be judged
         events = [{k: v for k, v in e.items() if k != "forward_m"} for e in events if e["type"] != "shot"]
 

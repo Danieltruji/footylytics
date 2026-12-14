@@ -217,3 +217,15 @@ def test_real_fast_ball_is_kept():
     frames = [fr(k, base(k), [10.0 + 2.4 * k, 0.0]) for k in range(10)]   # 30 m/s, a hard shot
     t = np.array([f["t"] for f in frames])
     assert all(b is not None for b in clean_ball(frames, t))
+
+
+def test_pass_is_timed_at_the_passers_last_touch_not_the_end_of_possession():
+    """Possession is held 0.5 s after the ball leaves (gaps); the pass time must still be the kick.
+    Metrica's hand-logged passes showed ours 0.68 s late before this."""
+    frames = []
+    for k in range(40):
+        ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 1.5, (k - 15) * 1.0] if k < 25 else [25, 10])
+        frames.append(fr(k, base(k), ball))
+    _, events = analyze(frames)
+    # player 2 stands at (10, 0): the ball is last within 2 m of him at k = 16 ([11.5, 1.0], 1.8 m away)
+    assert [e["type"] for e in events] == ["pass"] and events[0]["t"] == round(16 * 0.08, 3)

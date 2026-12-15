@@ -12,7 +12,6 @@ Checked across each cut:
   * kept:   a real player has the same identity before and after the cut (correct carry-over)
   * switch: a real player gets a different identity after the cut (an ID switch)
   * wrong:  an identity before the cut continues on a *different* real player after it
-Real players are recognised across clips by SoccerNet's (team, jersey) labels.
 Also runs the cut detector on the real pixels around the join (P0-4).
 
   uv run python eval/cut_test.py
@@ -40,6 +39,9 @@ SEQ = ROOT / "data/soccernet/gamestate-2024/valid"
 PAIRS = [(f"SNGS-0{n}", f"SNGS-0{n + 1}") for n in range(21, 28)] + [("SNGS-029", "SNGS-030")]
 OFFSET_ID = 100000
 CUT_GAP_S = 0.08
+
+
+RESULTS: dict = {}   # scenario -> totals, written to eval/results/cut_test.json
 
 
 def team_centroids(frags: list[dict], emb: dict) -> dict[str, np.ndarray]:
@@ -189,9 +191,6 @@ def run_gaps(gaps=(2.0, 5.0)) -> None:
         print(f"| gap {gap:.0f} s (10 cuts) | {t['players']} | {t['kept']} ({t['kept'] / max(t['players'], 1):.0%}) "
               f"| {t['switch'] / t['cuts']:.1f} | {t['wrong']} |")
         RESULTS[f"gap_{gap:.0f}s"] = dict(t)
-
-
-RESULTS: dict = {}
 
 
 def main():

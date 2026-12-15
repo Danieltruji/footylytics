@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Fetch model weights and data. Everything lands in gitignored folders.
 #
-#   scripts/download.sh models     # roboflow/sports YOLOv8 weights (player, ball, pitch keypoints)
+#   scripts/download.sh models     # YOLOv8 weights (player, ball, pitch keypoints) + OSNet re-ID weights
 #   scripts/download.sh samples    # roboflow/sports sample clips (DFL Bundesliga, local use only)
 #   scripts/download.sh gsr valid  # SoccerNet Game State Reconstruction split (train|valid|test|challenge)
 #
 # Sources: https://github.com/roboflow/sports (MIT code; weights trained on Roboflow Universe datasets)
+#          https://github.com/mikel-brostrom/boxmot (OSNet x0.25 trained on MSMT17, from its weight catalogue)
 #          https://github.com/SoccerNet/sn-gamestate (SoccerNet downloader, research use)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,15 +16,16 @@ gdrive() { uvx gdown -q -O "$1" "https://drive.google.com/uc?id=$2"; echo "  $1"
 
 case "${1:-}" in
   models)
-    mkdir -p models
-    echo "Downloading roboflow/sports weights -> models/"
+    mkdir -p models/reid
+    echo "Downloading roboflow/sports and BoxMOT weights -> models/"
     gdrive models/football-player-detection.pt 17PXFNlx-jI7VjVo_vQnB1sONjRyvoB-q
     gdrive models/football-ball-detection.pt   1isw4wx-MK9h9LMr36VvIWlJD6ppUvw7V
     gdrive models/football-pitch-detection.pt  1Ma5Kt86tgpdjCTKfum79YMgNnSjcoOyf
+    gdrive models/reid/osnet_x0_25_msmt17.pt   1sSwXSUlj4_tHZequ_iZ8w_Jh0VaRQMqF
     ;;
   samples)
     mkdir -p data/samples
-    echo "Downloading roboflow/sports sample clips -> data/samples/ (local use only, see ADR 0002)"
+    echo "Downloading roboflow/sports sample clips -> data/samples/ (local use only, see Decision 2)"
     gdrive data/samples/2e57b9_0.mp4 19PGw55V8aA6GZu5-Aac5_9mCy3fNxmEf
     gdrive data/samples/08fd33_0.mp4 1OG8K6wqUw9t7lp9ms1M48DxRhwTYciK-
     gdrive data/samples/0bfacc_0.mp4 12TqauVZ9tLAv8kWxTTBFWtgt2hNQ4_ZF

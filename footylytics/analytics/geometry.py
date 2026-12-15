@@ -1,8 +1,8 @@
 """Pitch geometry shared by every analytics module.
 
 Coordinates are metres with the pitch centre at (0, 0); x runs along the length,
-y across. Analytics functions expect frames *oriented* so the attacking team
-plays towards +x (see `orient`).
+y across. Analytics functions expect positions oriented so the attacking team
+plays towards +x.
 """
 from __future__ import annotations
 
@@ -37,18 +37,8 @@ class Pitch:
         """Cell centres, shape (ny, nx, 2)."""
         return np.stack(np.meshgrid(self.gx, self.gy, indexing="xy"), axis=-1)
 
-    @property
-    def goal(self) -> np.ndarray:
-        """Centre of the goal being attacked (oriented frame)."""
-        return np.array([self.half_l, 0.0])
-
 
 GOAL_WIDTH = 7.32
-
-
-def orient(xy: np.ndarray, attack_dir: int) -> np.ndarray:
-    """Flip coordinates so the attacking team plays towards +x. attack_dir is +1 or -1."""
-    return np.asarray(xy, dtype=float) * attack_dir
 
 
 def seg_dist(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { markers, nameOf, tagOf, teamName } from "../lib/labels.js";
 import { speedSeries, totals } from "../lib/speed.js";
-import { ballShare } from "../lib/teamstats.js";
+import { ballShare, touchesUpTo } from "../lib/teamstats.js";
 
 const KMH = 3.6;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
@@ -26,14 +26,12 @@ export function PlayersTab({ run, t, selectedId, onPick, homeName, awayName, chi
     const tt = bucket / 2;
     const ev = run.events.filter((e) => e.t <= tt);
     return run.manifest.players.filter((p) => p.side === "home" || p.side === "away").map((p) => {
-      let secs = 0, touches = 0, had = false;
+      let secs = 0;
       for (const r of run.analytics) {
         if (r.t > tt) break;
         if (r.pos?.[p.id]) secs += step;
-        const has = r.carrier === p.id;
-        if (has && !had) touches += 1;
-        had = has;
       }
+      const touches = touchesUpTo(run, p.id, tt);
       const x = totals(speedSeries(run, p.id), tt);
       const b = ballShare(run, p.id, tt);
       return { id: p.id, side: p.side, secs, share: b.share, dist: x.dist, top: x.top, sprints: x.sprints, touches,

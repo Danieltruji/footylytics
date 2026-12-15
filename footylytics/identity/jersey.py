@@ -20,7 +20,7 @@ import numpy as np
 MIN_H = 100              # pixels: smaller crops are unreadable at broadcast resolution
 MIN_READ_CONF = 0.3
 READ_EVERY_S = 0.16      # read a large crop about every other processed frame: numbers are only legible
-                         # in the moments a player's back is turned (diagnosis: 29% -> 36% correctly named)
+                         # in the moments a player's back is turned
 MAX_READS = 120          # per fragment
 MIN_VOTE = 0.8           # summed confidence needed to accept a number
 MIN_SHARE = 0.6          # winning number's share of the identity's votes
@@ -138,37 +138,3 @@ def merge_by_number(frames: list[dict], numbers: dict[int, tuple[int, float]]) -
         f2["detections"] = [{**d, "id": remap.get(d["id"], d["id"])} for d in f["detections"]]
         out.append(f2)
     return out, remap
-
-
-def read_run(clip: str | Path, folder: str | Path, every_s: float = READ_EVERY_S, max_reads: int = MAX_READS,
-             min_h: float = MIN_H, out_name: str = "jersey_reads.json", log=print) -> list[dict]:
-    """OCR jersey numbers for an existing run (fragment ids as in fragments.json), from its clip.
-
-    The schedule mirrors the pipeline (class "player" only); every_s / max_reads / min_h let you try
-    other schedules, and out_name keeps a variant beside the run's own reads for comparison.
-    """
-    from footylytics.ingest.reader import open_clip
-
-    src = Path(folder) / "fragments.json"          # raw tracker fragments, if identity has already run
-    if not src.exists():
-        src = Path(folder) / "frames.json"
-    frames = {f["i"]: f for f in json.loads(src.read_text())}
-    ocr = JerseyReader()
-    sched, reads = ReadScheduler(every_s, max_reads, min_h), []
-    _, imgs = open_clip(clip)
-    last = max(frames)
-    for i, img in enumerate(imgs):
-        if i > last:
-            break
-        f = frames.get(i)
-        if f is None:
-            continue
-        todo = [d for d in f["detections"] if d["role"] == "player" and sched.wants(d["id"], f["t"], d["box"])]
-        for d in todo:
-            r = ocr(img, d["box"])
-            if r:
-                reads.append({"id": d["id"], "t": f["t"], "number": r[0], "conf": round(r[1], 3)})
-    (Path(folder) / out_name).write_text(json.dumps(reads))
-    attempts = sum(sched.count.values())
-    log(f"jersey reads (every {every_s}s, max {max_reads}): {len(reads)} from {attempts} attempts")
-    return reads

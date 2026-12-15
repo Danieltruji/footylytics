@@ -1,14 +1,20 @@
-# ADR 0002: Footage sources and data-only publishing
+# Decision 2: Keep footage local; publish runs with a video flag
 
-**Status:** Accepted, 2026-12-08
+*2026-12-08*
 
-**Context:** Broadcast football video is copyrighted. Research datasets (SoccerNet) are for research use, and their data terms are unclear for public hosting. The product still needs a public demo.
+**Problem:** Broadcast football video is copyrighted. Research datasets (SoccerNet) are for research
+use, and their terms are unclear for public hosting. The project still needs something to show.
 
 **Decision:**
-- Develop and evaluate on SoccerNet GSR / Re-ID and the roboflow/sports sample clip, locally only. Raw clips are gitignored.
+- Develop and evaluate on SoccerNet GSR / Re-ID and the roboflow/sports sample clips, locally only.
+  Raw clips are gitignored.
 - Publish each run with a `has_video` flag in its manifest:
-  - `true` only for footage the owner shot or that has an open licence.
-  - `false` for everything else. The viewer then runs in **data-only mode**: animated pitch, overlays, minimap, stats and timeline, but no video frames.
-- The recorded demo video may use a short, credited broadcast excerpt (pending the open question in the PRD).
+  - `true` only for own footage or footage with an open licence;
+  - `false` for everything else, and the viewer then plays the data on a top-down pitch without video.
+- A recorded demo may use a short, credited broadcast excerpt.
 
-**Consequences:** The public demo is legally safe, at the cost of a less striking broadcast experience. Own footage becomes a priority asset.
+**Why:** It keeps every published artefact legally safe while still allowing development and evaluation
+on the best available footage.
+
+**Trade-offs:** A data-only run is less striking than broadcast video with overlays. Own footage with a
+usable wide angle becomes the most valuable asset.

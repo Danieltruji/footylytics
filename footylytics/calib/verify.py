@@ -56,7 +56,7 @@ def to_image(H: np.ndarray) -> np.ndarray:
 
     A homography is only defined up to scale, sign included. Left as it comes out of the
     inverse, some camera angles get a negative scale, and every pitch point then looks as if
-    it were behind the camera (all of 2e57b9's wide shots did). Normalising by the [2, 2]
+    it were behind the camera. Normalising by the [2, 2]
     term (the centre spot, always in front of a broadcast camera) fixes the sign.
     """
     Hi = np.linalg.inv(H)
@@ -142,8 +142,8 @@ REFINE_MIN_GAIN = 0.9     # keep a refinement only if the line-fit cost falls be
 REFINE_MAX_SHIFT_M = 4.0  # ...and it moves players by less than this (median)
 MAX_COST = 11.0           # px: above this line-fit cost the template doesn't sit on the lines
 MIN_COVERAGE = 0.30       # below this share of the image the template has collapsed (degenerate)
-# Measured on SoccerNet ground truth (roadmap, 2026-12-11). This replaced an 8 px cost floor,
-# which also rejected the tight fits of wide, high cameras such as the Bundesliga clips.
+# There is no lower bound on the cost: tight fits are normal on wide, high cameras (Bundesliga
+# clips). Degenerate fits are caught by coverage instead (checked on SoccerNet ground truth).
 
 
 def grade(H: np.ndarray, cost: float, shape: tuple[int, int]) -> str:

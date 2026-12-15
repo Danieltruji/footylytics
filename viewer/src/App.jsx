@@ -6,20 +6,16 @@ import { EventsTab, PlayersTab } from "./components/Tabs.jsx";
 import { markers, teamName } from "./lib/labels.js";
 import PlayerPanel from "./components/PlayerPanel.jsx";
 import { Timeline } from "./components/Timeline.jsx";
-import { Download, Pause, Play } from "./components/icons.jsx";
+import { Pause, Play } from "./components/icons.jsx";
 import { loadIndex, loadRun } from "./lib/data.js";
-import {
-  applyCorrections, countCorrections, downloadCorrections, emptyCorrections, loadCorrections, saveCorrections,
-} from "./lib/corrections.js";
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
 
 export default function App() {
   const [index, setIndex] = useState(null);
   const [runName, setRunName] = useState(null);
-  const [raw, setRaw] = useState(null);
+  const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
-  const [corrections, setCorrections] = useState(null);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -36,40 +32,36 @@ export default function App() {
 
   useEffect(() => {
     if (!runName) return;
-    setRaw(null); setSelected(null); setT(0); setPlaying(false);
+    setRun(null); setSelected(null); setT(0); setPlaying(false);
     loadRun(runName)
       .then((r) => {
-        setRaw(r);
-        setCorrections(loadCorrections(runName));
+        setRun(r);
         setMode(r.manifest.video ? "video" : "pitch");
       })
       .catch((e) => setError(e.message));
   }, [runName]);
 
-  const run = useMemo(() => (raw && corrections ? applyCorrections(raw, corrections) : null), [raw, corrections]);
-
   // open each clip on its first moment with a player on the ball, so the analysis is visible at once
   useEffect(() => {
-    if (!raw) return;
-    // the run-up to the first detected pass: the passer is a tracked player, not whoever is nearest the ball
+    if (!run) return;
     // the run-up to the first pass after 5 s: the passer is a tracked player, and the "up to now"
     // statistics already have a few seconds behind them on the opening screen
-    const pass = raw.events.find((e) => e.type === "pass" && e.from_id != null && e.t >= 5)
-      || raw.events.find((e) => e.type === "pass" && e.from_id != null);
-    const lead = pass && raw.analytics.find((r) => r.t >= pass.t - 1.5 && r.carrier === pass.from_id && r.options?.length);
-    const start = lead?.t ?? raw.analytics.find((r) => r.carrier != null && r.options?.length)?.t ?? 0;
+    const pass = run.events.find((e) => e.type === "pass" && e.from_id != null && e.t >= 5)
+      || run.events.find((e) => e.type === "pass" && e.from_id != null);
+    const lead = pass && run.analytics.find((r) => r.t >= pass.t - 1.5 && r.carrier === pass.from_id && r.options?.length);
+    const start = lead?.t ?? run.analytics.find((r) => r.carrier != null && r.options?.length)?.t ?? 0;
     setT(start);
     const v = videoRef.current;
-    if (raw.manifest.video && v) {
+    if (run.manifest.video && v) {
       const go = () => { v.currentTime = start; };
       if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, { once: true });
     }
-  }, [raw]);
+  }, [run]);
   const duration = useMemo(() => {
-    if (!raw) return 1;
-    const f = raw.frames;
+    if (!run) return 1;
+    const f = run.frames;
     return f.length ? f.at(-1).t + (f.length > 1 ? f[1].t - f[0].t : 0.08) : 1;
-  }, [raw]);
+  }, [run]);
 
   // the clock: the video's own time when there is footage, otherwise our own
   useEffect(() => {
@@ -105,8 +97,6 @@ export default function App() {
     if (mode === "video" && videoRef.current) videoRef.current.currentTime = x;
   }, [duration, mode]);
 
-  const updateCorrections = (c) => { setCorrections(c); saveCorrections(c); };
-
   // keyboard: space plays, arrows step a frame
   useEffect(() => {
     const key = (e) => {
@@ -129,7 +119,6 @@ export default function App() {
 
   const m = run.manifest;
   const homeName = teamName(run, "home"), awayName = teamName(run, "away");
-  const nCorr = countCorrections(corrections);
   const toggle = (k) => setLayers((l) => ({ ...l, [k]: !l[k] }));
   // clicking a player opens his breakdown in the Players tab; clicking him again lets go
   const pick = (id) => {
@@ -146,18 +135,11 @@ export default function App() {
           <select aria-label="Choose a clip" value={runName} onChange={(e) => setRunName(e.target.value)}>
             {index.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
           </select>
-        ) : <span className="corr">{run.name}</span>}
+        ) : <span className="runname">{run.name}</span>}
         {mode === "pitch" && (
           <span className="badge-data" title={m.video ? "Showing the data on a pitch" : "This footage can't be published, so the clip plays as data on a pitch"}>Data only</span>
         )}
         <span className="spacer" />
-        {nCorr > 0 && (
-          <div className="corr" role="status">
-            <span><b>{nCorr}</b> correction{nCorr > 1 ? "s" : ""} applied</span>
-            <button className="btn" onClick={() => downloadCorrections(corrections)}><Download /> Export</button>
-            <button className="btn" onClick={() => updateCorrections(emptyCorrections(run.name))}>Clear</button>
-          </div>
-        )}
       </header>
 
       <div className="cols">

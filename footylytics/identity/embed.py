@@ -3,8 +3,8 @@
 OSNet (Zhou et al. 2019) maps a person crop to a 512-d vector where crops of
 the same person land close together (cosine similarity), across poses and
 camera views. Weights: BoxMOT's osnet_x0_25_msmt17 (trained on MSMT17), in
-models/reid/. We call the network directly on our own crops so the project
-does not depend on BoxMOT's wrapper API, which changes between releases.
+models/reid/, loaded through BoxMOT's encoder; the OSNet module is then called
+directly on our own crops (via BoxMOT's private `_runtime`, pinned by the lockfile).
 
 Per tracker id we keep the mean of the embeddings of its best crops (largest,
 least likely to be occluded), L2-normalised: one fingerprint per fragment.

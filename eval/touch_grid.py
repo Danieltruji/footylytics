@@ -1,12 +1,12 @@
 """Compare possession rules end to end on Metrica: passes and lost balls vs the hand-logged events.
 
-Usage: uv run python eval/touch_grid.py GAME [BALL_NOISE_M] ["dict(REACH_M=1.0, ...)"]
+Usage: uv run python eval/touch_grid.py GAME [BALL_NOISE_M] [NAME=VALUE ...]   e.g. 2 0.3 REACH_M=1.0 TURN_DEG=45
        env PLAYER_NOISE=0.5 adds noise to player positions too (metres, per axis, per frame).
 
-Prints the old proximity rule, then the touch rule for each setting (default: a small grid over
+Prints the proximity rule, then the touch rule for each setting (default: a small grid over
 reach, turn and speed change; or the one setting given). Used to choose the thresholds in
 footylytics/analytics/touches.py: tuned on game 1 with our measured ball jitter (0.3 m) and player
-noise (0.5 m), checked on game 2. Results and the choice are in docs/roadmap.md ("Touch detection").
+noise (0.5 m), checked on game 2. Results are in docs/evaluation.md.
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import passes_metrica as pm  # noqa: E402
@@ -40,8 +39,7 @@ def frames_for(game: int, noise: float = 0.0, seed: int = 0) -> dict:
     if c.exists():
         frames = pickle.loads(c.read_bytes())
     else:
-        home = pm.load_tracking(pm.DATA / f"Sample_Game_{game}_RawTrackingData_Home_Team.csv", "home")
-        away = pm.load_tracking(pm.DATA / f"Sample_Game_{game}_RawTrackingData_Away_Team.csv", "away")
+        home, away = pm.load_game_tracking(game)
         frames = {p: pm.build_frames(home, away, p) for p in (1, 2)}
         c.write_bytes(pickle.dumps(frames))
     if not noise:
@@ -59,19 +57,11 @@ def frames_for(game: int, noise: float = 0.0, seed: int = 0) -> dict:
     return out
 
 
-def logged(game: int) -> pd.DataFrame:
-    ev = pd.read_csv(pm.DATA / f"Sample_Game_{game}_RawEventsData.csv")
-    ev["t"] = ev["Start Time [s]"]
-    ev["frm"] = ev["From"].str.replace("Player", "").astype(float)
-    ev["to"] = ev["To"].str.replace("Player", "").astype(float)
-    return ev
-
-
 def score(game: int, mode: str, noise: float = 0.0, **params) -> dict:
     """{kind: (recall, precision, n detected)} for passes and lost balls."""
     for k, v in params.items():
         setattr(touches, k, v)
-    frames, ev = frames_for(game, noise), logged(game)
+    frames, ev = frames_for(game, noise), pm.load_events(game)
     ours = [e for p in (1, 2) for e in detect_events(frames[p], mode=mode)]
     out = {}
     for kind, typ in (("pass", "PASS"), ("turnover", "BALL LOST")):
@@ -91,12 +81,12 @@ def main() -> None:
     game = int(sys.argv[1])
     noise = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
     t0 = time.time()
-    old = line(score(game, "proximity", noise))
-    print(f"game {game} noise {noise}: proximity (old)  {old}  [{time.time() - t0:.0f}s]")
+    baseline = line(score(game, "proximity", noise))
+    print(f"game {game} noise {noise}: proximity  {baseline}  [{time.time() - t0:.0f}s]")
     grid = [dict(REACH_M=rm, TURN_DEG=td, SPEED_CHANGE=sc)
             for rm, td, sc in itertools.product((1.0, 1.5, 2.0), (20.0, 45.0), (2.0, 4.0, 6.0))]
-    if len(sys.argv) > 3:
-        grid = [eval(sys.argv[3], {"dict": dict})]        # a single setting, e.g. "dict(REACH_M=1.0)"
+    if len(sys.argv) > 3:                               # a single setting: NAME=VALUE pairs
+        grid = [{k: float(v) for k, v in (a.split("=", 1) for a in sys.argv[3:])}]
     for prm in grid:
         print(f"  touch {prm}: {line(score(game, 'touch', noise, **prm))}", flush=True)
 

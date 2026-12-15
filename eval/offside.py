@@ -94,13 +94,14 @@ def evaluate(clip: str) -> dict:
             agree += int((pid in beyond) == truth)
     e = np.array(errs)
     ek = e[np.array(kv, bool)] if len(e) else e
+    def stat(f, x):          # None (JSON null) when the clip has no frames to score
+        return float(f(x)) if len(x) else None
+
     return {"clip": clip, "frames": len(e), "keeper_frames": len(ek),
-            "keeper_median_m": float(np.median(ek)) if len(ek) else float("nan"),
-            "keeper_within_2m": float(np.mean(ek <= 2)) if len(ek) else float("nan"),
-            "median_m": float(np.median(e)) if len(e) else float("nan"),
-            "within_1m": float(np.mean(e <= 1)) if len(e) else float("nan"),
-            "within_2m": float(np.mean(e <= 2)) if len(e) else float("nan"),
-            "flag_agreement": agree / max(n_flags, 1), "flags": n_flags, "_errs": e.tolist()}
+            "keeper_median_m": stat(np.median, ek), "keeper_within_2m": stat(lambda x: np.mean(x <= 2), ek),
+            "median_m": stat(np.median, e), "within_1m": stat(lambda x: np.mean(x <= 1), e),
+            "within_2m": stat(lambda x: np.mean(x <= 2), e),
+            "flag_agreement": agree / n_flags if n_flags else None, "flags": n_flags, "_errs": e.tolist()}
 
 
 if __name__ == "__main__":
@@ -108,19 +109,24 @@ if __name__ == "__main__":
     rows = [evaluate(c) for c in clips]
     print("| Clip | Frames with a line | Median line error | Within 1 m | Within 2 m | Offside-flag agreement |")
     print("|---|---|---|---|---|---|")
+    def fmt(x, spec):
+        return "–" if x is None else format(x, spec)
+
     for r in rows:
-        print(f"| {r['clip']} | {r['frames']} | {r['median_m']:.2f} m | {r['within_1m']:.0%} | {r['within_2m']:.0%} "
-              f"| {r['flag_agreement']:.0%} ({r['flags']}) |")
-    allerr = np.concatenate([np.array(r["_errs"]) for r in rows if r["_errs"]])
+        print(f"| {r['clip']} | {r['frames']} | {fmt(r['median_m'], '.2f')} m | {fmt(r['within_1m'], '.0%')} "
+              f"| {fmt(r['within_2m'], '.0%')} | {fmt(r['flag_agreement'], '.0%')} ({r['flags']}) |")
+    allerr = np.concatenate([np.array(r["_errs"]) for r in rows if r["_errs"]] or [np.zeros(0)])
     flags = sum(r["flags"] for r in rows)
-    agree = sum(r["flag_agreement"] * r["flags"] for r in rows)
-    print(f"| **all** | {len(allerr)} | {np.median(allerr):.2f} m | {np.mean(allerr <= 1):.0%} "
-          f"| {np.mean(allerr <= 2):.0%} | {agree / max(flags, 1):.0%} ({flags}) |")
+    agree = sum((r["flag_agreement"] or 0) * r["flags"] for r in rows)
+    if len(allerr):
+        print(f"| **all** | {len(allerr)} | {np.median(allerr):.2f} m | {np.mean(allerr <= 1):.0%} "
+              f"| {np.mean(allerr <= 2):.0%} | {agree / max(flags, 1):.0%} ({flags}) |")
     kf = sum(r["keeper_frames"] for r in rows)
-    kmed = [r["keeper_median_m"] for r in rows if r["keeper_frames"]]
-    kw = sum(r["keeper_within_2m"] * r["keeper_frames"] for r in rows if r["keeper_frames"])
-    print(f"\nKeeper visible (reliable truth): {kf} frames, median of clip medians {np.median(kmed):.2f} m, "
-          f"within 2 m {kw / max(kf, 1):.0%}")
+    if kf:
+        kmed = [r["keeper_median_m"] for r in rows if r["keeper_frames"]]
+        kw = sum(r["keeper_within_2m"] * r["keeper_frames"] for r in rows if r["keeper_frames"])
+        print(f"\nKeeper visible (reliable truth): {kf} frames, median of clip medians {np.median(kmed):.2f} m, "
+              f"within 2 m {kw / kf:.0%}")
     Path("eval/results").mkdir(parents=True, exist_ok=True)
     keep = [{k: v for k, v in r.items() if k != "_errs"} for r in rows]
     Path("eval/results/offside.json").write_text(json.dumps(keep, indent=2))

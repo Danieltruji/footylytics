@@ -13,8 +13,8 @@ manifest.json), so it runs in seconds and is deterministic:
   4. read          OCR returned any number for one of their crops
   5. read_right    OCR returned their *correct* number at least once
   6. numbered      their main identity (most frames) carries a number after voting
-  7. named_right   ...and it is the correct number                    <- the P0-6 symptom
-Exits non-zero if named_right < TARGET, so it goes red on the bug.
+  7. named_right   ...and it is the correct number (PRD P0-6)
+Exits non-zero if named_right < TARGET.
 """
 from __future__ import annotations
 
@@ -55,7 +55,10 @@ def funnel(clip: str) -> tuple[Counter, list[dict]]:
     numbers = {p["id"]: p["number"] for p in json.loads((run / "manifest.json").read_text())["players"]
                if p.get("number") is not None}
 
-    key = lambda g: (g["team"], int(g["jersey"]))  # noqa: E731   real player across the clip
+    def key(g):
+        """A real player, identified across the clip by (team, jersey)."""
+        return g["team"], int(g["jersey"])
+
     players = {key(g) for dets in gt.values() for g in dets
                if g["role"] in ("player", "goalkeeper") and g["jersey"] and g["team"]}
     st = {k: set() for k in STAGES[1:]}

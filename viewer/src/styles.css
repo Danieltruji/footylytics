@@ -62,8 +62,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .topbar select:hover { border-color: var(--chalk-2); }
 .topbar .spacer { flex: 1; }
 .badge-data { font-size: 11px; font-weight: 700; line-height: 1; color: var(--amber); border: 1px solid rgba(255, 181, 71, 0.5); padding: 5px 7px; }
-.corr { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--chalk-2); }
-.corr b { color: var(--chalk); }
+.runname { font-size: 13px; color: var(--chalk-2); }
 
 /* ---------- two columns: the play on the left, what it adds up to on the right ---------- */
 .cols { grid-area: cols; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(380px, 1fr); min-height: 0; }
@@ -75,7 +74,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .rightcol > .block { flex: none; }      /* the column scrolls; its sections never shrink under each other */
 .blockhead { margin: 0; padding: 10px 14px 6px; font-size: 11px; font-weight: 700; color: var(--chalk-2);
   text-transform: uppercase; letter-spacing: 0.1em; font-stretch: 75%; }
-.pad { padding: 14px; }
 
 .transport { background: var(--turf-1); border-top: 1px solid var(--seam); }
 .transport .controls { align-items: center; padding: 8px 14px 4px; }
@@ -198,8 +196,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .frame video, .frame canvas.layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .frame canvas.layer { cursor: crosshair; }
 
-                  /* both corners hold the play: header only */
-
 /* the scrub bar is the match's timeline: event marks sit on it at exactly its own positions */
 .scrub { flex: 1; min-width: 120px; position: relative; }
 .timeline { position: relative; height: 12px; margin: 4px 7px 2px; background: var(--turf-3); }   /* 7px = half the thumb */
@@ -207,12 +203,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .poss.home { background: var(--home); } .poss.away { background: var(--away); }
 .poss:hover, .poss:focus-visible { filter: brightness(1.2); }
 
-/* fixed row heights: the strip never changes size, so the video above it never jumps */
-
 .lab { font-size: 11px; font-weight: 600; line-height: 1.2; color: var(--chalk-3); min-height: 2.4em;   /* always two lines tall */
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* on the ball */
 
 .num {
   min-width: 34px; height: 34px; flex: none; display: grid; place-items: center; padding: 0 4px;
@@ -220,10 +212,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   font-size: 17px; font-weight: 800; font-stretch: 110%;
 }
 
-/* one table: the name column is as wide as the longest name, so each name sits right beside its bar */
-
 .empty { color: var(--chalk-3); font-size: 13px; margin: 0; }
-/* the carrier's passing so far: label, count pairs */
 
 /* transport */
 .controls { display: flex; gap: 12px; align-items: flex-end; padding: 6px 16px 12px; }
@@ -244,22 +233,18 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .pill:hover { color: var(--chalk); border-color: var(--chalk-2); }
 .pill[aria-pressed="true"] { color: var(--chalk); border-color: var(--chalk); background: var(--turf-2); }
 
-/* ---------- player drawer: narrows the stage instead of covering it ---------- */
+/* player panel (inside the Players tab) */
 .panel { width: auto; }
 .panel header { display: flex; gap: 12px; align-items: center; }
 .panel h3 { margin: 0; font-size: 20px; font-weight: 700; font-stretch: 88%; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.03em; }
 .panel .sub { color: var(--chalk-2); font-size: 12px; }
 .panel .close { margin-left: auto; width: 32px; height: 32px; }
-.kv { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; margin-top: 16px; font-size: 13px; }
-.kv span:nth-child(odd) { color: var(--chalk-2); }
-.kv span:nth-child(even) { font-weight: 700; text-align: right; }
 
 .btn { border: 1px solid var(--seam-2); background: var(--turf-2); padding: 7px 12px; font-size: 12px; font-weight: 700; color: var(--chalk); display: inline-flex; align-items: center; gap: 6px; }
 .btn:hover:not(:disabled) { border-color: var(--chalk); }
 
 .btn svg { width: 13px; height: 13px; }
 .note { color: var(--chalk-3); font-size: 12px; margin: 8px 0 0; }
-code { font-family: ui-monospace, monospace; font-size: 12px; color: var(--chalk-2); }
 
 .loading { height: 100%; display: grid; place-items: center; color: var(--chalk-2); font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; font-stretch: 75%; }
 
@@ -278,7 +263,6 @@ code { font-family: ui-monospace, monospace; font-size: 12px; color: var(--chalk
 @media (max-width: 640px) {
   .controls { flex-wrap: wrap; }
   .transport .spacer { display: none; }
-  .corr span { display: none; }
   .cmp { grid-template-columns: 52px 1fr 96px 1fr 52px; gap: 6px; font-size: 12px; }
   .pstats { grid-template-columns: repeat(2, 1fr); }
   .pstats > div:not(:nth-child(4n + 1)) { padding-left: 0; border-left: 0; }

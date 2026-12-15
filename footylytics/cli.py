@@ -1,4 +1,4 @@
-"""Command line: `footy process`, `footy render`, `footy info`."""
+"""The `footy` command line: process a clip, rework a run (identity, calibration, analytics), publish it."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,12 +12,12 @@ app = typer.Typer(help="Footylytics: broadcast football video -> tactical data."
 def process(clip: Path = typer.Argument(..., help="Video file or folder of frames"),
             out: Path = typer.Option(None, help="Run folder (default runs/<clip name>)"),
             source: str = typer.Option("unknown", help="Credit line for the footage"),
-            has_video: bool = typer.Option(False, help="Footage may be published with video (ADR 0002)"),
+            has_video: bool = typer.Option(False, help="Footage may be published with video (Decision 2)"),
             max_frames: int = typer.Option(None, help="Only process the first N frames"),
             stride: int = typer.Option(2, help="Process every Nth frame"),
             lineup: Path = typer.Option(None, help="Lineup JSON: names players from their jersey numbers"),
             render: bool = typer.Option(True, help="Also write a debug video with overlays")):
-    """Run the pipeline on a clip: shots, detection, tracking, teams, pitch coordinates."""
+    """Run the full pipeline on a clip: shots, detection, tracking, teams, calibration, identity, analytics."""
     from footylytics.pipeline import process as run_pipeline
 
     name = clip.parent.name if clip.name == "img1" else (clip.stem if clip.suffix else clip.name)
@@ -84,7 +84,7 @@ def analyze(run: Path):
 
 @app.command()
 def publish(run: Path, clip: Path = typer.Option(None, help="Clip (video or frame folder), needed with --video"),
-            video: bool = typer.Option(False, help="Include an mp4 (local preview; mp4s are gitignored, ADR 0002)")):
+            video: bool = typer.Option(False, help="Include an mp4 (local preview; mp4s are gitignored, Decision 2)")):
     """Copy a run into the viewer (viewer/public/runs/<name>) and update the run index."""
     from footylytics.publish import publish as do_publish
 
@@ -94,7 +94,7 @@ def publish(run: Path, clip: Path = typer.Option(None, help="Clip (video or fram
 
 @app.command()
 def correct(run: Path, corrections: Path):
-    """Apply analyst corrections exported from the viewer, then redo identity and analysis."""
+    """Apply an analyst corrections file, then redo identity and analysis."""
     import json
     import shutil
 

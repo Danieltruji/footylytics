@@ -20,13 +20,14 @@ runs/
 models/*
 !models/xg.json
 
-# Published runs stay local until the deploy decision (SoccerNet-derived data: terms unclear, see PRD open questions)
+# Published runs stay local: footage and derived data are not ours to redistribute (Decision 2)
 viewer/public/runs/
 
 # Node
 node_modules/
 viewer/dist/
+viewer/.vite/
 
-# OS
+# OS and environment
 .DS_Store
 .env

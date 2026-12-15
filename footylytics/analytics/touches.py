@@ -1,21 +1,19 @@
-"""Touches: when a player actually plays the ball, not just stands near it.
+"""Touches: telling a player who plays the ball from one the ball merely passes.
 
-A touch is the ball changing direction or pace at a player's feet. Each time the ball enters a
-player's reach (within REACH_M, nearest player) we compare how it came in with how it went out:
-  * it turned by more than TURN_DEG, or
-  * its speed changed by more than SPEED_CHANGE (m/s), or
-  * it stayed at his feet for at least CARRY_S (he's dribbling or holding it), or it was
-    stopped, started or resting there (ball slower than SLOW coming in or going out).
-A ball that runs past a player unchanged is not a touch, so it can't hand him possession.
+A touch changes the ball's direction or pace (Vidal-Codina et al. 2022, "Automatic event detection
+in football using tracking data", Sports Engineering 25:18). Two rules are built on that:
 
-Idea from Vidal-Codina et al. 2022 (Automatic event detection in football using tracking data,
-Sports Engineering 25:18; also implemented in DataBallPy, MIT): possession is only gained when the
-ball's direction or speed changes in a player's possession zone. Thresholds here were chosen on
-Metrica Sports' hand-logged game 1, with our measured ball jitter (0.3 m) and player noise (0.5 m) added,
-and checked on game 2, which the tuning never saw (eval/touch_grid.py; results in docs/roadmap.md).
+* `fly_bys` (used by default, see analytics.run.POSSESSION): a veto. Where the ball runs past a
+  player along one straight line at a steady speed, he is denied possession. It only acts on clear
+  evidence, so a half-seen or flickering ball is left to the proximity rule.
+* `touch_possession`: a stricter rule where possession changes only on a confirmed touch: the ball
+  turns by more than TURN_DEG, changes speed by more than SPEED_CHANGE, is stopped or started, or
+  stays at the player's feet for CARRY_S. More precise on clean tracking data, but it loses real
+  touches when calibration places players a metre or two off the ball.
 
-Velocities are straight-line fits through FIT frames of ball positions just before the ball reaches the
-player and just after it leaves, so frame-to-frame jitter in a detected ball doesn't read as a touch.
+Thresholds were chosen on Metrica Sports game 1 with simulated broadcast noise and checked on game 2
+(eval/touch_grid.py; results in docs/evaluation.md). In/out ball velocities are straight-line fits
+through FIT frames, so per-frame detector jitter doesn't read as a touch.
 """
 from __future__ import annotations
 
@@ -55,13 +53,15 @@ def _velocity(ball: list, t: np.ndarray, shot: list, a: int, b: int, ref: int) -
     return (tt @ (xy - xy.mean(0))) / float(tt @ tt)
 
 
-def reach_runs(ball: list, pos: dict[int, np.ndarray], t: np.ndarray, shot: list | None = None) -> list[Run]:
-    """Stretches of frames where the ball is within REACH_M of the same (nearest) player. Up to GAP
+def reach_runs(ball: list, pos: dict[int, np.ndarray], t: np.ndarray, shot: list | None = None,
+               reach: float | None = None) -> list[Run]:
+    """Stretches of frames where the ball is within `reach` (default REACH_M) of the same (nearest) player. Up to GAP
     frames where the detector missed the ball don't end a stretch (a dribble the camera half-sees)."""
     ids = list(pos)
     if not ids:
         return []
     shot = shot or [0] * len(ball)
+    reach = REACH_M if reach is None else reach
     P = np.stack([pos[i] for i in ids], axis=1)                       # (F, N, 2), NaN when unseen
     runs: list[Run] = []
     cur = None
@@ -74,7 +74,7 @@ def reach_runs(ball: list, pos: dict[int, np.ndarray], t: np.ndarray, shot: list
         d = np.linalg.norm(P[k] - np.asarray(b, float), axis=1)
         d[np.isnan(d)] = np.inf
         j = int(np.argmin(d))
-        if d[j] <= REACH_M:
+        if d[j] <= reach:
             who = ids[j]
         if who is not None and cur is not None and cur.player == who and shot[k] == shot[cur.k1]:
             cur.k1 = k
@@ -147,12 +147,7 @@ def fly_bys(frames: list[dict], pos: dict[int, np.ndarray], t: np.ndarray, radiu
     so our camera can place a player off the ball."""
     ball = [f["ball"] for f in frames]
     shot = [f["shot"] for f in frames]
-    global REACH_M
-    keep, REACH_M = REACH_M, radius
-    try:
-        runs = reach_runs(ball, pos, t, shot)
-    finally:
-        REACH_M = keep
+    runs = reach_runs(ball, pos, t, shot, reach=radius)
     out: set[tuple[int, int]] = set()
     for r in runs:
         if t[r.k1] - t[r.k0] >= CARRY_S:

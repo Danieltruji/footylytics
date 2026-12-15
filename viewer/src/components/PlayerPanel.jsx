@@ -3,23 +3,11 @@ import { indexAt } from "../lib/data.js";
 import { PITCH, pitchLines } from "../lib/geom.js";
 import { isKeeper, markers, nameOf, tagOf, teamName } from "../lib/labels.js";
 import { SPRINT, speedSeries, totals } from "../lib/speed.js";
-import { ballShare } from "../lib/teamstats.js";
+import { ballShare, touchesUpTo } from "../lib/teamstats.js";
 import { Close, Download } from "./icons.jsx";
 
 const KMH = 3.6;
 const Y_MAX = 36;            // km/h at the top of the speed chart
-
-/** Touches: the number of separate times the player has had the ball at his feet, up to t. */
-function touchesUpTo(run, id, t) {
-  let n = 0, had = false;
-  for (const r of run.analytics) {
-    if (r.t > t) break;
-    const has = r.carrier === id;
-    if (has && !had) n += 1;
-    had = has;
-  }
-  return n;
-}
 
 /** Speed over time as one continuous line (broken only where the player was off camera). */
 function SpeedChart({ series, t, duration, colour }) {
@@ -193,7 +181,7 @@ export default function PlayerPanel({ run, id, t, duration, onClose }) {
       </div>
 
       <div className="pchart">
-        <span className="lab">Speed over time <span className="hint">· km/h, dashed: sprint speed 25.2</span></span>
+        <span className="lab">Speed over time <span className="hint">· km/h, dashed: sprint speed {(SPRINT * KMH).toFixed(1)}</span></span>
         <SpeedChart series={series} t={t} duration={duration} colour={mk.hex} />
       </div>
 

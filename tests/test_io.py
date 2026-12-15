@@ -18,6 +18,17 @@ def test_run_roundtrip(tmp_path):
     assert frames[0]["detections"][0]["xy"] == [1.0, 2.0]
 
 
+def test_manifest_with_kit_colours_reads_back(tmp_path):
+    """The pipeline adds kit colours to manifest.json before identity reads it back (crashed on 3 new clips)."""
+    m = RunManifest(name="t", source="test", has_video=False, fps=25, width=1280, height=720, n_frames=1,
+                    home="A", away="B")
+    write_run(tmp_path, m, [], [])
+    d = json.loads((tmp_path / "manifest.json").read_text())
+    d["kits"] = {"home": {"rgb": [255, 255, 255], "name": "White", "samples": 10}}
+    (tmp_path / "manifest.json").write_text(json.dumps(d))
+    assert read_manifest(tmp_path).kits["home"]["name"] == "White"
+
+
 def test_lineup(tmp_path):
     p = tmp_path / "l.json"
     p.write_text(json.dumps({"home": {"name": "MEX", "players": [{"number": 10, "name": "Vela"}]},

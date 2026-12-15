@@ -84,6 +84,7 @@ class RunManifest:
     players: list[Player] = field(default_factory=list)
     shots: list[dict] = field(default_factory=list)   # [{"start": i, "end": i, "type": "wide"|"close"}]
     schema_version: int = SCHEMA_VERSION
+    kits: dict = field(default_factory=dict)          # side -> {"rgb", "name", "samples"} (teams.kits.add_kits)
 
 
 def _dump(obj, path: Path) -> None:

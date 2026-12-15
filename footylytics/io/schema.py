@@ -3,8 +3,8 @@
 A run folder `runs/<name>/` holds:
   manifest.json   RunManifest: clip info, teams, players, shots, licence flag
   frames.json     list[Frame]: per-frame detections, pixel boxes and pitch positions
-  events.json     list[Event]: possession events and shots for the timeline
-  clip.mp4        only when manifest.has_video is true
+  analytics.json  per-moment analysis: possession, offside line, pressure, pass options, shape
+  events.json     passes, turnovers and shots (both written by footylytics.analytics.run)
 
 Pitch coordinates are metres, centre (0, 0), *not* oriented; each frame says
 which way the home team attacks so the viewer and analytics can orient.
@@ -73,7 +73,7 @@ class Event:
 class RunManifest:
     name: str
     source: str                     # where the footage came from (credit line)
-    has_video: bool                 # False -> viewer runs in data-only mode (ADR 0002)
+    has_video: bool                 # False -> viewer runs in data-only mode (Decision 2)
     fps: float
     width: int
     height: int

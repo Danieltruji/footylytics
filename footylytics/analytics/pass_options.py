@@ -10,21 +10,15 @@ Model (deliberately simple and explainable):
 * Value gained = space value at the target minus at the carrier (xThreat-like units).
 
 Which pass is likely ("share"): completion alone answers "which pass would work", not "which
-pass will he play". Each option's completion chance is weighted by how the play is set up:
-* direction: passes along the way the carrier is moving are likelier than passes behind him
-  (his movement stands in for where he faces; we can't see body orientation). The weight
-  sharpens with his speed and is flat when he is standing still.
-* length: shorter passes are played more often than long ones.
-* runs: a teammate on the move is a likelier target than one standing still.
-* forward: a mild preference for passes that gain ground.
-The weights are normalised over the teammates in range, so "share" is the model's chance
-that this teammate gets the next pass. Constants are set by reasoning, not fitted
-(eval/passes.py has only ~50 detected passes, too few to fit without memorising them).
+pass will he play". Each option's completion chance is weighted by direction: passes along the
+way the carrier is moving are likelier than passes behind him (his movement stands in for where
+he faces; body orientation isn't observed). The weight sharpens with his speed and is flat when
+he stands still. Weights are normalised over the teammates in range, so "share" is the model's
+chance that this teammate gets the next pass.
 
-Measured (roadmap, 2026-12-13): only direction clearly helped (receiver ranked first in 8 of 16
-Bundesliga passes, random about 2), so length, runs and forward progress are switched off.
-Not shown on screen: about half right is too unreliable to label every pass. The model
-stays in the analytics for later use.
+Pass length, teammates' runs and forward progress were also tried and did not help; direction
+ranked the actual receiver first in 8 of 16 Bundesliga passes against about 2 for a random
+teammate. That is not reliable enough to show in the viewer (docs/evaluation.md).
 """
 from __future__ import annotations
 
@@ -41,9 +35,6 @@ REACH = 1.0           # metres a player covers with a leg or a step, without run
 DIR_KAPPA_PER_MPS = 0.6   # how sharply direction matters per m/s of carrier speed
 DIR_KAPPA_MAX = 2.5       # ...capped (a sprinting player can still pass sideways)
 DIR_MIN_SPEED = 0.8       # m/s: slower than this, his direction tells us nothing
-LEN_SCALE_M = float("inf")  # off (measured no help); 20 m was tried: pass length at which the weight is 1/e
-RUN_BONUS = 0.0             # off (measured no help); 0.5 was tried: a running teammate 1.5x as likely
-FWD_PER_10M = 0.0           # off (measured no help); 0.1 was tried: e^0.1 per 10 m of forward progress
 
 
 def _arrival(pos, vel, pts):
@@ -111,10 +102,8 @@ def rank_options(carrier, mates, mates_vel, mate_ids, def_pos, def_vel, value, p
         p = completion_probability(carrier, q, qv, def_pos, def_vel)
         gain = value_at(q, value, pitch) - v0
         fwd = float(q[0] - carrier[0])
-        run = float(np.linalg.norm(np.nan_to_num(np.asarray(qv, float))))
         w_dir = direction_weight(q - carrier, heading)
-        weight = (p * w_dir * np.exp(-dist / LEN_SCALE_M) * (1 + RUN_BONUS * min(run, 6.0) / 6.0)
-                  * np.exp(FWD_PER_10M * fwd / 10.0))
+        weight = p * w_dir
         out.append({
             "to": pid,
             "p_complete": round(p, 3),

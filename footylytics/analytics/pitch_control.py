@@ -1,6 +1,6 @@
 """Pitch control: which team can reach each spot first, and how sure that control is.
 
-A simplified Spearman (2018) model, ported from the Off-Ball Lab prototype:
+A simplified Spearman (2018) model:
 every player first keeps moving on their current velocity for a reaction time,
 then runs straight to the cell at a capped speed. The team with the earlier
 arrival controls the cell; the arrival-time gap sets the confidence via a
@@ -34,20 +34,6 @@ def pitch_control(att_pos, att_vel, def_pos, def_vel, pitch: Pitch = Pitch()):
     return p_att, ta.argmin(axis=0), ta
 
 
-def owned_value(p_att: np.ndarray, owner: np.ndarray, value: np.ndarray, n_att: int) -> np.ndarray:
-    """Valuable space controlled by each attacker: sum of P_attack * value over the cells they reach first."""
-    w = p_att * value
-    return np.bincount(owner.ravel(), weights=w.ravel(), minlength=n_att)
-
-
 def space_share(p_att: np.ndarray) -> float:
     """Fraction of the pitch the attacking team controls (0..1)."""
     return float(p_att.mean())
-
-
-def voronoi_owner(home_pos: np.ndarray, away_pos: np.ndarray, pitch: Pitch = Pitch()) -> np.ndarray:
-    """Nearest-player ownership per cell for the minimap: +1 home, -1 away. Shape (ny, nx)."""
-    grid = pitch.grid()
-    dh = np.linalg.norm(grid[None] - np.asarray(home_pos)[:, None, None, :], axis=-1).min(axis=0)
-    da = np.linalg.norm(grid[None] - np.asarray(away_pos)[:, None, None, :], axis=-1).min(axis=0)
-    return np.where(dh <= da, 1, -1)

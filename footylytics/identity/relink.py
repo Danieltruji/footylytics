@@ -28,9 +28,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-MAX_GAP_S = 1.5         # tuned on SNGS-021/022, see docs/roadmap.md
-BASE_RADIUS = 2.0         # metres allowed right after the gap
-RADIUS_PER_S = 2.5        # extra metres per second of gap (beyond the predicted motion)
+MAX_GAP_S = 1.5           # seconds; tuned on SoccerNet clips SNGS-021/022
 MAX_OVERLAP_S = 1.0       # duplicate ids: overlap allowed if the two stay together
 SAME_SPOT_M = 1.5         # "together" during an overlap
 PX_RADIUS = 2.5           # box heights allowed right after the gap (image space, camera-compensated)
@@ -56,27 +54,6 @@ class Tracklet:
     @property
     def end(self) -> float:
         return self.t[-1]
-
-    def _known(self, first: bool, k: int = 4):
-        idx = range(len(self.t)) if first else range(len(self.t) - 1, -1, -1)
-        out = [(self.t[i], np.asarray(self.xy[i], float)) for i in idx if self.xy[i] is not None]
-        return out[:k]
-
-    def tail_state(self):
-        """Last known position and velocity (m/s) from the last few known positions."""
-        pts = self._known(False)
-        if not pts:
-            return None, None
-        if len(pts) == 1:
-            return pts[0][1], np.zeros(2)
-        (t1, p1), (t0, p0) = pts[0], pts[-1]
-        v = (p1 - p0) / max(t1 - t0, 1e-3)
-        speed = np.linalg.norm(v)
-        return pts[0][1], v * min(1.0, 8.0 / max(speed, 1e-6))   # cap at a sprint
-
-    def head_pos(self):
-        pts = self._known(True, k=2)
-        return np.mean([p for _, p in pts], axis=0) if pts else None
 
     def pos_at(self, t: float):
         """Known pitch position at time t, if this tracklet has one."""
@@ -219,7 +196,7 @@ def build_tracklets(frames: list[dict]) -> dict[int, Tracklet]:
 
 
 
-APP_MERGE_MIN = 0.85      # cosine needed to merge two identities on appearance alone (tuned, see roadmap)
+APP_MERGE_MIN = 0.85      # cosine needed to merge two identities on appearance alone
 
 
 def identity_fingerprints(frames: list[dict], new_of: dict[int, int], emb: dict[int, np.ndarray]) -> dict:

@@ -1,7 +1,7 @@
 """Frame-to-frame tracking of people (ByteTrack) and ball smoothing.
 
 ByteTrack keeps ids within a camera shot. Identities across cuts are the job of
-footylytics.identity (ADR 0003); here a cut simply starts fresh tracks.
+footylytics.identity (Decision 3); here a cut simply starts fresh tracks.
 """
 from __future__ import annotations
 

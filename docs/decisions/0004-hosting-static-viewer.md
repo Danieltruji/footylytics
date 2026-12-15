@@ -1,12 +1,16 @@
-# ADR 0004: Static viewer on Vercel, processing offline
+# Decision 4: Static viewer on Vercel, processing offline
 
-**Status:** Accepted, 2026-12-08
+*2026-12-08. Replaced by [Decision 6](0006-local-viewer.md) on 2026-12-10.*
 
-**Context:** Processing needs a GPU-class machine (the M4 laptop is enough offline). Cloud GPU processing adds cost, a queue and about 1–2 weeks of work.
+**Problem:** Processing needs a GPU-class machine (an M4 laptop is enough offline). Cloud GPU
+processing would add cost, a queue and one to two weeks of work.
 
 **Decision:**
 - Process locally with `footy process`.
 - Publish runs as static JSON (plus licensed video) with `footy publish`.
-- Deploy the Vite viewer to Vercel. There is no backend.
+- Deploy the Vite viewer to Vercel, with no backend.
 
-**Consequences:** Zero running cost and a fast viewer, but visitors can't upload clips (a P2 item). The pipeline stays a pure function from a clip and a lineup to a run folder, so a queue can wrap it later.
+**Why:** Zero running cost and a fast viewer, and the pipeline stays a pure function from a clip (and a
+lineup) to a run folder, so a job queue could wrap it later.
+
+**Trade-offs:** Visitors can't upload their own clips.

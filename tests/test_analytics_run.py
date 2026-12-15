@@ -26,7 +26,7 @@ def base(k):
             p(11, 50, 0, "away", "goalkeeper"), p(12, 20, -5, "away"), p(13, 30, 5, "away")]
 
 
-def test_pass_between_teammates_is_an_event_and_direction_comes_from_keeper():
+def test_pass_between_teammates_is_a_forward_pass_event():
     frames = []
     for k in range(40):
         ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 1.5, (k - 15) * 1.0] if k < 25 else [25, 10])
@@ -83,7 +83,7 @@ def test_referee_mislabelled_as_player_is_not_a_teammate():
     assert all(o["to"] != 99 for r in recs for o in r.get("options", []))
 
 
-def test_direction_comes_from_the_convincing_keeper():
+def test_a_stray_keeper_label_does_not_flip_the_direction():
     frames = []
     for k in range(30):
         dets = base(k)
@@ -91,7 +91,7 @@ def test_direction_comes_from_the_convincing_keeper():
         dets.append(p(7, 45, 3, role="goalkeeper" if k == 0 else "player"))   # one stray keeper label, home side
         frames.append(fr(k, dets, [10.5, 0]))
     recs, _ = analyze(frames)
-    assert recs[0]["home_attacks"] == 1          # the away keeper (30 labels, x=+50) defends +x
+    assert recs[0]["home_attacks"] == 1          # away outfield players sit deeper on average: away defends +x
 
 
 def test_direction_unsure_when_teams_overlap_withholds_line_and_shots():
@@ -111,7 +111,7 @@ def _pass_frames(receiver_x):
     frames = []
     for k in range(40):
         ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 2.0, 0] if k < 25 else [receiver_x + 0.5, 0])
-        dets = [p(1, -50, 0, role="goalkeeper"), p(2, 10, 0), p(3, receiver_x if k < 15 else receiver_x, 0),
+        dets = [p(1, -50, 0, role="goalkeeper"), p(2, 10, 0), p(3, receiver_x, 0),
                 p(5, -20, 0), p(11, 50, 0, "away", "goalkeeper"), p(12, 30, -5, "away"), p(13, 30, 5, "away")]
         dets += back_line(8)                     # all ten outfield defenders on screen: the line is certain
         frames.append(fr(k, dets, ball))
@@ -184,8 +184,8 @@ def test_line_stays_up_while_the_ball_travels_between_two_certain_moments():
 
 
 def test_filled_in_ball_never_hands_the_ball_to_anyone():
-    """08fd33 at 0:16: a false ball by the boards, then a straight fill back to the carrier that passed
-    a teammate's feet, made two fake passes (W10 -> W11 -> W10)."""
+    """A false ball beyond the touchline, then a straight fill back to the carrier past a teammate's
+    feet, must not make fake passes."""
     frames = []
     for k in range(45):
         f = fr(k, base(k), [10.5, 0])
@@ -220,8 +220,7 @@ def test_real_fast_ball_is_kept():
 
 
 def test_pass_is_timed_at_the_passers_last_touch_not_the_end_of_possession():
-    """Possession is held 0.5 s after the ball leaves (gaps); the pass time must still be the kick.
-    Metrica's hand-logged passes showed ours 0.68 s late before this."""
+    """Possession is held 0.5 s after the ball leaves (gaps); the pass time must still be the kick."""
     frames = []
     for k in range(40):
         ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 1.5, (k - 15) * 1.0] if k < 25 else [25, 10])

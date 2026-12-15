@@ -1,6 +1,6 @@
 """Detect players, goalkeepers, referees and the ball; detect pitch keypoints.
 
-Wraps the roboflow/sports YOLOv8 weights (see scripts/download.sh, ADR 0001).
+Wraps the roboflow/sports YOLOv8 weights (see scripts/download.sh, Decision 1).
 The ball is searched in a window around its last position, which is about 4x
 cheaper than a full-frame pass; the full frame is searched again when it is lost.
 """
@@ -11,7 +11,6 @@ from pathlib import Path
 
 import numpy as np
 
-PLAYER_CLASSES = {0: "ball", 1: "goalkeeper", 2: "player", 3: "referee"}
 BALL_WINDOW = 640          # pixels, square search window around the last ball position
 FULL_SEARCH_EVERY = 4      # when the ball is lost, search the whole frame every Nth call
 

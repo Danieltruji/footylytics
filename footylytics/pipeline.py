@@ -24,6 +24,7 @@ from footylytics.ingest.reader import open_clip
 from footylytics.ingest.shots import CutDetector, label_shots
 from footylytics.io.schema import Detection, Frame, Player, RunManifest, write_run
 from footylytics.teams.classifier import TeamClassifier, assign_goalkeepers, shirt_feature, team_switches, vote
+from footylytics.teams.kits import add_kits
 from footylytics.track.tracker import PeopleTracker, foot_point, interpolate_ball
 
 ROLE = {1: "goalkeeper", 2: "player", 3: "referee"}
@@ -111,7 +112,7 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
             log(f"  frame {i}/{info.n_frames}  shot {shot}  people {len(gids)}  calibrated {H is not None}"
                 f"  {(i + 1) / (time.time() - t0):.1f} video-fps")
 
-    # ---- teams: fit on sampled shirt colours; split tracks where the tracker swapped players; vote per track
+    # teams: fit on sampled shirt colours; split tracks where the tracker swapped players; vote per track
     feats = [(g, r.i, f) for r in raw for g, f in r.feats.items()]
     team_of: dict[int, int] = {}
     n_split = 0
@@ -125,10 +126,10 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
         segments = {}                                   # gid -> [(from frame, id), ...] after splitting
         for g, s in by_track.items():
             idx = np.array([x[0] for x in s])
-            cuts = team_switches(idx / info.fps, np.array([x[1] for x in s]), np.array([x[2] for x in s]))
-            if cuts:
+            switch_times = team_switches(idx / info.fps, np.array([x[1] for x in s]), np.array([x[2] for x in s]))
+            if switch_times:
                 segs = [(0, g)]
-                for t_cut in cuts:
+                for t_cut in switch_times:
                     new = SPLIT_BASE + n_split
                     n_split += 1
                     segs.append((int(np.ceil(t_cut * info.fps)), new))
@@ -148,7 +149,6 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
             labels[seg_id(g, i)].append(int(p))
         team_of = vote(labels)
 
-    # ---- pitch coordinates
     xy_of: list[dict[int, np.ndarray]] = []
     for r in raw:
         xy = {}
@@ -173,13 +173,12 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     left_team = min(team_xy, key=lambda t: np.mean(np.asarray(team_xy[t])[:, 0])) if len(team_xy) == 2 else 0
     side = {left_team: "home", 1 - left_team: "away"}
 
-    # ---- ball in pitch coordinates, short gaps filled
+    # ball in pitch coordinates, short gaps filled
     ball = [(apply(r.H, r.ball_px[None])[0].tolist() if r.H is not None and r.ball_px is not None else None)
             for r in raw]
     seen = [b is not None for b in ball]          # possession may only use these; the fill is for drawing
     ball = interpolate_ball(ball, max_gap=int(info.fps * 0.5 / stride))
 
-    # ---- assemble run
     shots = label_shots([r.shot for r in raw], [r.H is not None for r in raw])
     shot_type = {s["id"]: s["type"] for s in shots}
     out_frames, first_side = [], {}
@@ -208,7 +207,6 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     if identity:
         emb_mod.save(folder, gallery.fingerprints())
         jersey.save_reads(folder, reads)
-    from footylytics.teams.kits import add_kits
     kits = add_kits(clip, folder)       # each team's kit colour, for naming teams in the viewer
     log("kits: " + ", ".join(f"{s} {v['name']}" for s, v in kits.items()))
     ids = resolve_run(folder, lineup)   # fragments -> one id per player, with number and name

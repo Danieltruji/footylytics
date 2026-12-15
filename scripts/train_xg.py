@@ -51,7 +51,7 @@ def pick_matches(n: int, seed: int = 0) -> list[int]:
     for c in comps:
         try:
             ms = get(f"matches/{c['competition_id']}/{c['season_id']}.json")
-        except Exception:
+        except (OSError, ValueError):   # unreachable or malformed: skip that competition-season
             continue
         ids = [m["match_id"] for m in ms]
         random.shuffle(ids)

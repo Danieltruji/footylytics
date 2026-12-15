@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import random
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -27,7 +26,6 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 DS = ROOT / "data/reid_ds"
 OUT = ROOT / "models/reid/osnet_x0_25_soccernet.pt"

@@ -35,7 +35,7 @@ TOL_S = 1.0           # seconds between our event time and the logged start
 L, W = 105.0, 68.0    # Metrica pitch size; coordinates are 0..1 from the top left
 
 
-def load_tracking(path: Path, side: str) -> tuple[pd.DataFrame, list[int], int]:
+def load_tracking(path: Path) -> tuple[pd.DataFrame, list[int], int]:
     """Frame-indexed x, y in metres (centre origin) per player, the player ids, and the keeper's id."""
     head = pd.read_csv(path, nrows=3, header=None)
     names = head.iloc[2].tolist()
@@ -97,13 +97,24 @@ def match(ours: list[dict], logged: pd.DataFrame, kind: str) -> tuple[list, list
     return pairs, extra
 
 
-def evaluate(game: int) -> dict:
-    home = load_tracking(DATA / f"Sample_Game_{game}_RawTrackingData_Home_Team.csv", "home")
-    away = load_tracking(DATA / f"Sample_Game_{game}_RawTrackingData_Away_Team.csv", "away")
+def load_game_tracking(game: int) -> tuple:
+    """(home, away) tracking for one Metrica game, as returned by load_tracking."""
+    return tuple(load_tracking(DATA / f"Sample_Game_{game}_RawTrackingData_{side}_Team.csv")
+                 for side in ("Home", "Away"))
+
+
+def load_events(game: int) -> pd.DataFrame:
+    """Metrica's logged events with start time `t` and numeric player ids `frm` / `to`."""
     ev = pd.read_csv(DATA / f"Sample_Game_{game}_RawEventsData.csv")
     ev["t"] = ev["Start Time [s]"]
     ev["frm"] = ev["From"].str.replace("Player", "").astype(float)
     ev["to"] = ev["To"].str.replace("Player", "").astype(float)
+    return ev
+
+
+def evaluate(game: int) -> dict:
+    home, away = load_game_tracking(game)
+    ev = load_events(game)
     ours = []
     for period in sorted(home[0].period.unique()):
         ours += detect_events(build_frames(home, away, period))

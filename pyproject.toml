@@ -1,7 +1,7 @@
 [project]
 name = "footylytics"
 version = "0.1.0"
-description = "Turn broadcast football video into tactical data: tracking, identities, offside, pressure, pass options, xG."
+description = "Broadcast football video to tactical data: player tracking, identities, possession, passes, offside and pressure."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "AGPL-3.0-or-later"
@@ -20,9 +20,6 @@ cv = [
     "ultralytics>=8.3",
     "supervision>=0.25,<0.27",
     "opencv-python>=4.10",
-    "scenedetect>=0.6.4",
-    "transformers>=4.46",
-    "umap-learn>=0.5.7",
     "scikit-learn>=1.5",
     "boxmot>=13.0",
     "easyocr>=1.7",

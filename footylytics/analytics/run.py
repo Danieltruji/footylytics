@@ -225,8 +225,8 @@ def attack_direction(frames: list[dict], pos: dict, side_of: dict, gk: set) -> t
 
     The team whose outfield players sit further left on average defends the left goal: the
     defending side is usually between the attackers and its own goal. Right on 9 of 10 held-out
-    clips. Keeper positions were tried and dropped: keepers are often assigned to the wrong team in
-    crowded set pieces, and trusting them flipped 4 of 10 clips. When both teams pack the same box
+    clips. Keepers are excluded: in crowded set pieces they are often put on the wrong team, which
+    flips the direction on 4 of 10 clips. When both teams pack the same box
     (a corner) their depths are nearly equal, so the direction is reported as not confident.
     """
     mean_x = {}
@@ -306,11 +306,9 @@ def _oriented(ids, here, vel, k, d):
     return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
 
 
-POSSESSION = "veto"       # the nearest player within POSS_RADIUS, except where the ball clearly ran past him
-                          # in a straight line at a steady speed (touches.fly_bys). Metrica, unseen game 2:
-                          # passes recall 86% -> 92%, precision 81% -> 88%. Also "proximity" (no veto) and
-                          # "touch" (strict: only when the ball turns / changes pace within 1 m; better on clean
-                          # data, but it dropped real touches on our footage: camera offsets, missed ball frames)
+POSSESSION = "veto"       # nearest player within POSS_RADIUS, unless the ball ran past him in a straight line at
+                          # a steady speed (touches.fly_bys); see Decision 7. Alternatives: "proximity" (no veto),
+                          # "touch" (possession only on a confirmed touch)
 
 
 def _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch, mode=None):
@@ -386,7 +384,7 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
         # offside line of the defending team, and attackers beyond it
         keeper_seen = any(i in gk for i in opp)
         view_x = offside.view_depth(np.asarray(f["homography"]), image_size, float(d), pitch.half_l, pitch.half_w)
-        # Danny's rule: only when 100% sure. Exactly ten outfield defenders on screen (more means a duplicated
+        # Draw the line only when certain: exactly ten outfield defenders on screen (more means a duplicated
         # track), or a back four with the camera covering the full width behind the deepest of them.
         out_def = [i for i in opp if i not in gk]
         certain = len(out_def) == FULL_BACK_LINE
@@ -421,7 +419,6 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
             share = space_share(p_att)
             rec["space_home"] = round(share if att == "home" else 1 - share, 3)
         # defensive shape (outfield players of the defending team)
-        out_def = [i for i in opp if i not in gk]
         if len(out_def) >= 4 and sure:
             q, _ = _oriented(out_def, here, vel, k, d)
             rec["shape"] = {"width": round(float(np.ptp(q[:, 1])), 1), "depth": round(float(np.ptp(q[:, 0])), 1),
@@ -435,9 +432,6 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
             for key in ("pressure", "options", "carrier_speed"):
                 rec.pop(key, None)
         out.append(rec)
-    # Law 11: offside is judged at the moment a teammate plays the ball. A pass whose receiver was
-    # in an offside position at that moment, and who then receives it (involvement), is an offside offence.
-    # Standing beyond the line at other times is not an offence and is never labelled one.
     # keep a line only where it is certain for LINE_HOLD_S either side: no line that flickers in and out
     judged = [r.pop("_judged", False) for r in out]
     certain = [r.get("line_x") is not None for r in out]
@@ -471,6 +465,9 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
                 r["line_x"] = round(a["line_x"] + (b["line_x"] - a["line_x"]) * w, 2)
                 r["line_bridged"] = True
         k = j
+    # Law 11: offside is judged at the moment a teammate plays the ball. A pass whose receiver was
+    # in an offside position at that moment, and who then receives it (involvement), is an offside offence.
+    # Standing beyond the line at other times is not an offence and is never labelled one.
     lined = [r for r in out if r.get("line_x") is not None and not r.get("line_bridged")]
     for e in events:
         if e["type"] != "pass":

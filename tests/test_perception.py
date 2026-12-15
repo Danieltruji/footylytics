@@ -17,7 +17,7 @@ def test_landmarks_are_symmetric_and_in_bounds():
 
 
 def test_homography_roundtrip():
-    cv2 = pytest.importorskip("cv2")
+    pytest.importorskip("cv2")
     from footylytics.calib.pitch import HomographySmoother, apply, fit_homography
 
     # a synthetic camera: perspective projection of the pitch landmarks
@@ -33,7 +33,6 @@ def test_homography_roundtrip():
     assert np.allclose(sm.update(H), H) and sm.current is not None
     sm.reset()
     assert sm.current is None
-    assert cv2 is not None
 
 
 def test_interpolate_ball_fills_short_gaps_only():

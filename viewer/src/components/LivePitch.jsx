@@ -19,7 +19,7 @@ function hull(pts) {
 }
 
 /** Width (across the pitch) and depth (along it) of a team's outfield players, metres. */
-export function teamShape(pts) {
+function teamShape(pts) {
   if (pts.length < 3) return null;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return { depth: Math.max(...xs) - Math.min(...xs), width: Math.max(...ys) - Math.min(...ys) };
@@ -95,7 +95,7 @@ export default function LivePitch({ run, t, layers, selectedId, onPick, homeName
     for (const line of pitchLines()) {
       ctx.beginPath(); line.forEach(([x, y], i) => (i ? ctx.lineTo(...P(x, y)) : ctx.moveTo(...P(x, y)))); ctx.stroke();
     }
-    // corner arcs, the quarter circles at the corner flags (the world's framing mark)
+    // corner arcs at the corner flags
     const rc = Math.max(5, 1.5 * s);
     for (const [sx, sy] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) {
       const [cx, cy] = P((sx * PITCH.L) / 2, (sy * PITCH.W) / 2);

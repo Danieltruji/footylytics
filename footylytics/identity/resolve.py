@@ -6,7 +6,7 @@
 2. vote:   jersey number per identity from fragment-level OCR reads
 3. merge:  same team + same confident number + never on screen together -> same player
 4. name:   (team, number) -> name from the lineup, if one is given
-5. corrections: run/corrections.json from the viewer (rename, merge, referee) is applied last
+5. corrections: run/corrections.json (rename, merge, referee) is applied last
 
 Reads frames.json, embeddings.npz and jersey_reads.json; rewrites frames.json and the
 manifest's player list. Safe to re-run: it always starts from the tracker fragments
@@ -104,7 +104,7 @@ def resolve_run(folder: str | Path, lineup: str | Path | Lineup | None = None) -
     m["players"] = players
     if lu:
         m["home"], m["away"] = lu.home, lu.away
-    c = corr.load(folder)            # analyst corrections from the viewer win over the model
+    c = corr.load(folder)            # analyst corrections win over the model
     if c:
         merged, m["players"] = corr.apply(merged, m["players"], c)
         (folder / "frames.json").write_text(json.dumps(merged, separators=(",", ":")))

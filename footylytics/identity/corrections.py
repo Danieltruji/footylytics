@@ -1,6 +1,6 @@
-"""Analyst corrections (exported by the viewer) applied to a run.
+"""Analyst corrections applied to a run (`footy correct <run> <corrections.json>`).
 
-Format, shared with viewer/src/lib/corrections.js:
+Format:
 {
   "version": 1, "run": "<name>",
   "players":  {"<id>": {"name": "R. Jiménez", "number": 9, "side": "home"}},

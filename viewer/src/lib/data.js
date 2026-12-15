@@ -17,7 +17,7 @@ export async function loadRun(name) {
   );
   frames.sort((a, b) => a.t - b.t);
   analytics.sort((a, b) => a.t - b.t);
-  return { name, manifest, frames, analytics, events };
+  return { name, manifest, frames, analytics, events, playersById: new Map(manifest.players.map((p) => [p.id, p])) };
 }
 
 /** Index of the last item with item.t <= t (binary search); -1 before the first. */

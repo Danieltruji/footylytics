@@ -12,8 +12,6 @@ const DRAW_MS = 240;                          // the line-marker run when the ba
 const ease = (p) => 1 - (1 - p) ** 3;
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-let teamColor = () => COL.chalk;     // set per clip at the start of each draw (markers follow the kits)
-
 function label(p) {
   if (!p) return null;
   if (p.name) return p.name;
@@ -83,10 +81,9 @@ function draw(canvas, run, t, layers, selectedId, prog, mouse) {
   const players = run.playersById;
   const hits = [];
   const mk = markers(run);
-  teamColor = (side) => mk[side]?.hex ?? COL.chalk;
+  const teamColor = (side) => mk[side]?.hex ?? COL.chalk;
   const dim = (id) => selectedId != null && id !== selectedId;     // selection quiets everyone else
 
-  // ---------- video mode: mark the footage in its own perspective ----------
   const { frame, dets } = detectionsAt(run.frames, t);
   const sx = cw / run.manifest.width, sy = ch / run.manifest.height, sc = Math.min(sx, sy) * 1.6;
   const Hinv = frame?.homography && frame.calib_quality !== null ? pitchToImage(frame.homography) : null;

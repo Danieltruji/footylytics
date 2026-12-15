@@ -85,9 +85,9 @@ def sure_line_x(defenders: np.ndarray, keeper_seen: bool, view_x: float | None,
     return max(line, 0.0)  # no offside in your own half
 
 
-def offside_attackers(att_pos: np.ndarray, line_x: float | None, tolerance: float = 0.0) -> np.ndarray:
+def offside_attackers(att_pos: np.ndarray, line_x: float | None) -> np.ndarray:
     """Boolean mask of attackers beyond the line (in offside position)."""
     att = np.asarray(att_pos, dtype=float)
     if line_x is None:
         return np.zeros(len(att), dtype=bool)
-    return att[:, 0] > line_x + tolerance
+    return att[:, 0] > line_x

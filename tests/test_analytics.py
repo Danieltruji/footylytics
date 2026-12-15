@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from footylytics.analytics import offside, pass_options, pitch_control, pressing, pressure, runs, value, xg
+from footylytics.analytics import offside, pass_options, pitch_control, pressure, value, xg
 from footylytics.analytics.geometry import Pitch, seg_dist
 
 P = Pitch()
@@ -69,49 +69,10 @@ def test_xg_monotonic_and_roundtrip(tmp_path):
     assert xg.XGModel.load(tmp_path / "xg.json") == m
 
 
-def test_follow_weights_and_ghost():
-    w = runs.defender_follow_weights(np.array([10.0, 0]), np.array([0.0, 0]),
-                                     np.array([[2.0, 0], [2.0, 0], [40.0, 0]]),
-                                     np.array([[10.0, 0], [-10.0, 0], [10.0, 0]]))
-    assert w[0] > 0.8 and w[1] == 0 and w[2] < w[0]
-    assert runs.defender_follow_weights(np.zeros(2), np.zeros(2), np.zeros((2, 2)), np.ones((2, 2))).sum() == 0
-
-
-def test_dragging_a_defender_opens_space_for_teammates():
-    # runner goes wide, his marker follows; a teammate in the middle gains space
-    att_s = np.array([[20.0, 0.0], [25.0, -5.0]])
-    att_e = np.array([[30.0, 25.0], [25.0, -5.0]])
-    def_s = np.array([[22.0, 0.0], [40.0, -20.0]])
-    def_e = np.array([[31.0, 23.0], [40.0, -20.0]])
-    r = runs.score_run(0, att_s, att_e, np.zeros((2, 2)), def_s, def_e, np.zeros((2, 2)), value.analytic())
-    assert r["defenders_pulled"] > 0.5
-    assert r["space_for_teammates"] > 0 and r["top_beneficiary_row"] == 1
-
-
-def test_lanes_and_press_cut():
-    carrier, mates = np.array([0.0, 0.0]), np.array([[20.0, 0.0], [0.0, 20.0]])
-    L = pressing.lanes(carrier, mates, np.array([[10.0, 0.5]]))
-    assert L[0] == (True, True, 0) and L[1] == (True, False, -1)
-    start = {"att_pos": np.array([[0.0, 0.0], [20.0, 0.0]]), "att_vel": np.zeros((2, 2)),
-             "def_pos": np.array([[10.0, 8.0]]), "def_vel": np.array([[0.0, -3.0]])}
-    end = {**start, "def_pos": np.array([[10.0, 0.5]])}
-    m = pressing.score_press(0, 0, start, end)
-    assert m["lanes_cut_by_presser"] == 1 and m["options_removed"] == 1
-
-
-def test_beaten_flag_is_nan_safe():
-    assert pressing.beaten(False, float("nan")) is False   # prototype bug: counted as beaten
-    assert pressing.beaten(float("nan"), True) is True
-    assert pressing.press_impact({"lanes_cut_by_presser": 0, "options_removed": 0, "room_taken": 0,
-                                  "closing_speed": 0}, was_beaten=True) == 0.0
-
-
 def test_offside_line_with_the_keeper_off_camera():
-    import numpy as np
-
     from footylytics.analytics.offside import sure_line_x
 
-    defenders = np.array([[-3.5, 0], [0.7, 0], [3.4, 0], [6.1, 0]])      # 2e57b9 @ 0:04, keeper not in view
+    defenders = np.array([[-3.5, 0], [0.7, 0], [3.4, 0], [6.1, 0]])      # keeper not in view
     assert sure_line_x(defenders, keeper_seen=False, view_x=20.0) == 6.1  # deepest outfield player, keeper behind
     assert sure_line_x(defenders, keeper_seen=False, view_x=8.0) is None  # someone could be hiding deeper: no line
     with_keeper = np.vstack([defenders, [[45.0, 0]]])

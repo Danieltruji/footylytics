@@ -29,9 +29,9 @@ def colour_name(rgb) -> str:
         if v > 0.62:
             return "White"
         if v < 0.5 and s > 0.08 and 170 <= deg < 260:
-            return "Navy"            # dark, faintly blue: navy under stadium light (2e57b9)
+            return "Navy"            # dark, faintly blue: navy under stadium light
         return "Dark" if v < 0.5 else "Grey"
-    if deg < 20 or deg >= 340:       # red shirts read 10-16 deg under stadium light (121364, 573e61, 0bfacc)
+    if deg < 20 or deg >= 340:       # red shirts measure 10-16 deg under stadium light
         return "Maroon" if v < 0.45 else "Red"
     if deg < 40:
         return "Orange"

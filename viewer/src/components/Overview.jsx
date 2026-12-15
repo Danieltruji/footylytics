@@ -52,12 +52,10 @@ export default function Overview({ run, t, duration, homeName, awayName }) {
       <div className="possession">
         <div className="lab">Possession <span className="hint">· from who is at the ball</span></div>
         {hp == null ? <p className="empty">Possession shows once a team has had the ball for a couple of seconds.</p> : (
-          <>
-            <div className="pbar" role="img" aria-label={`${homeName} ${Math.round(hp * 100)}%, ${awayName} ${Math.round((1 - hp) * 100)}%`}>
-              <i className="home" style={{ width: `${hp * 100}%` }}>{hp >= 0.12 ? `${Math.round(hp * 100)}%` : ""}</i>
-              <i className="away" style={{ width: `${(1 - hp) * 100}%` }}>{1 - hp >= 0.12 ? `${Math.round((1 - hp) * 100)}%` : ""}</i>
-            </div>
-          </>
+          <div className="pbar" role="img" aria-label={`${homeName} ${Math.round(hp * 100)}%, ${awayName} ${Math.round((1 - hp) * 100)}%`}>
+            <i className="home" style={{ width: `${hp * 100}%` }}>{hp >= 0.12 ? `${Math.round(hp * 100)}%` : ""}</i>
+            <i className="away" style={{ width: `${(1 - hp) * 100}%` }}>{1 - hp >= 0.12 ? `${Math.round((1 - hp) * 100)}%` : ""}</i>
+          </div>
         )}
       </div>
 

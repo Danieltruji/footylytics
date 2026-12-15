@@ -3,7 +3,7 @@
 Only what the viewer needs is copied: manifest, frames, analytics, events. Video is
 included only when asked for (--video): it is encoded to a web-friendly mp4 from the
 clip (file or image folder). mp4s are gitignored, so licensed footage is never committed
-or deployed; without a video the viewer runs in data-only mode (ADR 0002).
+or deployed; without a video the viewer runs in data-only mode (Decision 2).
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-// Team numbers for the Overview. Possession, time on camera and shape are running totals per
-// moment; distance, high-intensity running and sprints come from the same per-player speed rules
-// as the player panel (lib/speed.js), so the two always agree.
+// Team numbers for the Overview. Possession, players on camera and shape are running totals per
+// moment; distance and sprints come from the same per-player speed rules as the player panel
+// (lib/speed.js), so the two always agree.
 import { speedSeries, totals } from "./speed.js";
 
 const cache = new WeakMap();
@@ -18,12 +18,12 @@ export function rolesOf(frames) {
 }
 
 /** Per-moment running totals for both teams. */
-export function precompute(run) {
+function precompute(run) {
   if (cache.has(run)) return cache.get(run);
   const an = run.analytics, N = an.length;
   const roles = rolesOf(run.frames);
   const sideOf = (id) => run.playersById.get(id)?.side;
-  const blank = () => ({ secs: new Float64Array(N), width: new Float64Array(N), depth: new Float64Array(N),
+  const blank = () => ({ width: new Float64Array(N), depth: new Float64Array(N),
     shaped: new Float64Array(N), onScreen: new Int16Array(N), poss: new Float64Array(N) });
   const T = { home: blank(), away: blank() };
   for (let k = 0; k < N; k++) {
@@ -35,7 +35,6 @@ export function precompute(run) {
       const id = Number(key), side = sideOf(id);
       if (side !== "home" && side !== "away") continue;
       T[side].onScreen[k] += 1;
-      T[side].secs[k] += dt;
       if (roles.get(id) !== "goalkeeper") out[side].push(p);
     }
     for (const side of ["home", "away"]) {
@@ -50,40 +49,36 @@ export function precompute(run) {
   }
   for (const side of ["home", "away"]) {           // running totals
     const t = T[side];
-    for (const key of ["secs", "width", "depth", "shaped", "poss"]) {
+    for (const key of ["width", "depth", "shaped", "poss"]) {
       for (let k = 1; k < N; k++) t[key][k] += t[key][k - 1];
     }
   }
-  const out = { T, roles };
-  cache.set(run, out);
-  return out;
+  cache.set(run, T);
+  return T;
 }
 
 /** Team numbers over moments [k0 .. k1] (indices into run.analytics). */
 export function summarise(run, k0, k1) {
-  const { T } = precompute(run);
+  const totalsBySide = precompute(run);
   const span = (arr) => (k1 < 0 ? 0 : arr[k1] - (k0 > 0 ? arr[k0 - 1] : 0));
   const tEnd = run.analytics[k1]?.t ?? 0;
   const ev = run.events.filter((e) => e.t >= (run.analytics[k0]?.t ?? 0) && e.t <= tEnd);
   const out = {};
   for (const side of ["home", "away"]) {
-    const t = T[side];
-    const run_ = { dist: 0, high: 0, sprints: 0 };
+    const t = totalsBySide[side];
+    let dist = 0, sprints = 0;
     for (const pl of run.manifest.players) {
       if (pl.side !== side) continue;
       const x = totals(speedSeries(run, pl.id), tEnd);
-      run_.dist += x.dist; run_.high += x.high; run_.sprints += x.sprints;
+      dist += x.dist; sprints += x.sprints;
     }
-    const dist = run_.dist, secs = span(t.secs), shaped = span(t.shaped);
+    const shaped = span(t.shaped);
     const shots = ev.filter((e) => e.type === "shot" && e.team === side);
     out[side] = {
       possS: span(t.poss),
       distKm: dist / 1000,
-      perMin: secs > 0 ? dist / (secs / 60) : null,
-      highM: run_.high,
-      sprints: run_.sprints,
+      sprints,
       passes: ev.filter((e) => e.type === "pass" && e.team === side).length,
-      offside: ev.filter((e) => e.type === "pass" && e.team === side && e.offside === true).length,
       turnovers: ev.filter((e) => e.type === "turnover" && e.team === side).length,
       shots: shots.length,
       xg: shots.reduce((s, e) => s + (e.xg || 0), 0),
@@ -110,4 +105,16 @@ export function ballShare(run, id, tEnd = Infinity) {
     if (c === id) mine += dt;
   }
   return { mine, team, share: team > 0 ? mine / team : null };
+}
+
+/** Touches: the number of separate times the player has had the ball at his feet, up to t. */
+export function touchesUpTo(run, id, t) {
+  let n = 0, had = false;
+  for (const r of run.analytics) {
+    if (r.t > t) break;
+    const has = r.carrier === id;
+    if (has && !had) n += 1;
+    had = has;
+  }
+  return n;
 }

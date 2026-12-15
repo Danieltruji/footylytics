@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { markers, nameOf, tagOf, teamName } from "../lib/labels.js";
 import { speedSeries, totals } from "../lib/speed.js";
 import { ballShare } from "../lib/teamstats.js";
@@ -7,9 +7,9 @@ const KMH = 3.6;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
 
 const COLS = [
-  { key: "share", label: "Ball %", unit: "% of team's time on the ball", fmt: (v) => (v == null ? "–" : Math.round(100 * v)) },
-  { key: "dist", label: "Dist", unit: "m", fmt: (v) => Math.round(v) },
-  { key: "top", label: "Top", unit: "km/h", fmt: (v) => (v ? (v * KMH).toFixed(1) : "–") },
+  { key: "share", label: "Ball", short: "%", unit: "% of team's time on the ball", fmt: (v) => (v == null ? "–" : Math.round(100 * v)) },
+  { key: "dist", label: "Dist", short: "m", unit: "metres", fmt: (v) => Math.round(v) },
+  { key: "top", label: "Top", short: "km/h", unit: "km/h", fmt: (v) => (v ? (v * KMH).toFixed(1) : "–") },
   { key: "sprints", label: "Spr", unit: "", fmt: (v) => v },
   { key: "touches", label: "Tch", unit: "", fmt: (v) => v },
   { key: "made", label: "Pass", unit: "", fmt: (v) => v },
@@ -50,6 +50,7 @@ export function PlayersTab({ run, t, selectedId, onPick, homeName, awayName, chi
       <button onClick={() => setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))}
         title={c.unit ? `${c.label} (${c.unit})` : c.label}>
         {c.label}{sort.key === c.key ? (sort.desc ? " ↓" : " ↑") : ""}
+        <span className="unit">{c.short || "\u00a0"}</span>
       </button>
     </th>
   );
@@ -90,39 +91,98 @@ export function PlayersTab({ run, t, selectedId, onPick, homeName, awayName, chi
           ))}
         </tbody>
       </table>
-      <p className="note pad0">Ball %: share of his team's time on the ball. Top: fastest speed held for 2 s. Spr: sprints. Tch: touches. Pass / Recv: passes made / received.</p>
+      <p className="note pad0">Ball %: share of his team's time on the ball. Dist: metres covered. Top: fastest speed held for 2 s. Spr: sprints. Tch: touches. Pass / Recv: passes made / received.</p>
     </div>
   );
 }
 
 const KIND = { pass: "Pass", turnover: "Lost ball", shot: "Shot" };
+const involves = (e, id) => e.from_id === id || e.to_id === id;
 
-/** Every detected pass, turnover and shot in order; a row jumps the video to just before it. */
+/** Passes, lost balls and shots as they happen (or the whole clip), filtered by type, team and player;
+ *  a row jumps the video to just before it. */
 export function EventsTab({ run, t, onSeek }) {
   const [kind, setKind] = useState("all");
+  const [range, setRange] = useState("now");
+  const [team, setTeam] = useState("all");
+  const [player, setPlayer] = useState("all");
+  useEffect(() => { setTeam("all"); setPlayer("all"); }, [run]);      // a new clip has new players
   const mk = markers(run);
-  const list = run.events.filter((e) => kind === "all" || e.type === kind);
-  const counts = { all: run.events.length, pass: 0, turnover: 0, shot: 0 };
-  for (const e of run.events) counts[e.type] = (counts[e.type] || 0) + 1;
+
+  // everyone who passed, received, lost the ball or shot in this clip, by team, in tag order
+  const people = useMemo(() => {
+    const ids = new Set();
+    for (const e of run.events) for (const id of [e.from_id, e.to_id]) if (id != null && run.playersById.has(id)) ids.add(id);
+    const byTag = (a, b) => tagOf(run, a).localeCompare(tagOf(run, b), undefined, { numeric: true });
+    return { home: [...ids].filter((id) => run.playersById.get(id).side === "home").sort(byTag),
+             away: [...ids].filter((id) => run.playersById.get(id).side === "away").sort(byTag) };
+  }, [run]);
+
+  const pid = player === "all" ? null : Number(player);
+  const base = run.events.filter((e) => (range === "all" || e.t <= t)
+    && (team === "all" || e.team === team) && (pid == null || involves(e, pid)));
+  const counts = { all: base.length, pass: 0, turnover: 0, shot: 0 };
+  for (const e of base) counts[e.type] = (counts[e.type] || 0) + 1;
+  const shown = base.filter((e) => kind === "all" || e.type === kind);
+  const list = range === "now" ? [...shown].reverse() : shown;          // live: newest on top
+
+  const pickTeam = (k) => {
+    setTeam(k);
+    if (pid != null && k !== "all" && run.playersById.get(pid)?.side !== k) setPlayer("all");
+  };
+  const optLabel = (id) => { const n = run.playersById.get(id)?.name; return n ? `${tagOf(run, id)} · ${n}` : tagOf(run, id); };
+  const groups = team === "all" ? ["home", "away"] : [team];
+  const what = kind === "all" ? "events" : KIND[kind].toLowerCase() + "s";
+  const whose = pid != null ? ` involving ${nameOf(run, pid)}` : team !== "all" ? ` for ${teamName(run, team)}` : "";
+
   return (
     <div className="tabbody">
-      <div className="seg" role="group" aria-label="Show">
+      <div className="ovbar">
+        <div className="seg" role="group" aria-label="Time range">
+          <button className="pill" aria-pressed={range === "now"} onClick={() => setRange("now")}>Up to now</button>
+          <button className="pill" aria-pressed={range === "all"} onClick={() => setRange("all")}>Whole clip</button>
+        </div>
+        <span className="range">{range === "now" ? "Newest first, fills in as the clip plays" : "In order"}</span>
+      </div>
+      <div className="seg" role="group" aria-label="Event type">
         {["all", "pass", "turnover", "shot"].map((k) => (
           <button key={k} className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>
             {k === "all" ? "All" : KIND[k]} {counts[k] || 0}
           </button>
         ))}
       </div>
-      {list.length === 0 ? <p className="empty">No {kind === "all" ? "events" : KIND[kind].toLowerCase() + "s"} detected in this clip.</p> : (
+      <div className="ovbar evfilter">
+        <div className="seg" role="group" aria-label="Team">
+          {[["all", "Both teams"], ["home", teamName(run, "home")], ["away", teamName(run, "away")]].map(([k, label]) => (
+            <button key={k} className="pill" aria-pressed={team === k} onClick={() => pickTeam(k)}>
+              {k !== "all" && <i className="mark" style={{ background: mk[k].hex }} />}{label}
+            </button>
+          ))}
+        </div>
+        <select className="picker" value={player} onChange={(e) => setPlayer(e.target.value)} aria-label="Player">
+          <option value="all">All players</option>
+          {groups.map((side) => people[side].length > 0 && (
+            <optgroup key={side} label={teamName(run, side)}>
+              {people[side].map((id) => <option key={id} value={id}>{optLabel(id)}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+      {list.length === 0 ? (
+        <p className="empty">{range === "now" && run.events.some((e) => e.t > t)
+          ? `No ${what}${whose} yet. They appear here as the clip plays.`
+          : `No ${what}${whose} detected in this clip.`}</p>
+      ) : (
         <ol className="evlist">
-          {list.map((e, i) => {
+          {list.map((e) => {
             const past = e.t <= t;
+            const fresh = range === "now" && t - e.t < 1.5;
             const who = e.from_id != null ? nameOf(run, e.from_id) : "–";
             const to = e.to_id != null ? nameOf(run, e.to_id) : null;
             const detail = e.type === "shot" ? (e.xg != null ? `xG ${e.xg.toFixed(2)}` : "")
               : [e.length_m != null ? `${Math.round(e.length_m)} m` : null, e.forward_m != null ? `${e.forward_m >= 0 ? "+" : ""}${Math.round(e.forward_m)} m forward` : null].filter(Boolean).join(" · ");
             return (
-              <li key={i} className={past ? "past" : "future"}>
+              <li key={`${e.t}-${e.type}-${e.from_id}`} className={`${past ? "past" : "future"}${fresh ? " fresh" : ""}`}>
                 <button onClick={() => onSeek(Math.max(0, e.t - 1))} aria-label={`${KIND[e.type]} at ${clock(e.t)}, jump there`}>
                   <span className="when">{clock(e.t)}</span>
                   <i className="mark" style={{ background: e.team ? mk[e.team].hex : "var(--chalk-3)" }} />
@@ -135,7 +195,7 @@ export function EventsTab({ run, t, onSeek }) {
           })}
         </ol>
       )}
-      <p className="note pad0">Detected from tracking, not hand-logged. "Lost ball" covers both misplaced passes and tackles. Teams: {teamName(run, "home")} and {teamName(run, "away")}.</p>
+      <p className="note pad0">Detected from tracking, not hand-logged. "Lost ball" covers both misplaced passes and tackles; a player filter shows passes he made and received.</p>
     </div>
   );
 }

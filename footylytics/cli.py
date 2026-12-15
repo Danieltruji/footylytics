@@ -57,6 +57,14 @@ def recalibrate(clip: Path, run: Path,
 
 
 @app.command()
+def reball(clip: Path, run: Path):
+    """Mark which ball positions the detector really saw (older runs only stored the filled-in track)."""
+    from footylytics.pipeline import mark_ball_seen
+
+    mark_ball_seen(clip, run, log=typer.echo)
+
+
+@app.command()
 def kits(clip: Path, run: Path):
     """Measure each team's kit colour from the clip and name it (for the viewer's team names)."""
     from footylytics.teams.kits import add_kits

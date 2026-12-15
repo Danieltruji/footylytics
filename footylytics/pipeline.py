@@ -176,12 +176,13 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     # ---- ball in pitch coordinates, short gaps filled
     ball = [(apply(r.H, r.ball_px[None])[0].tolist() if r.H is not None and r.ball_px is not None else None)
             for r in raw]
+    seen = [b is not None for b in ball]          # possession may only use these; the fill is for drawing
     ball = interpolate_ball(ball, max_gap=int(info.fps * 0.5 / stride))
 
     # ---- assemble run
     shots = label_shots([r.shot for r in raw], [r.H is not None for r in raw])
     shot_type = {s["id"]: s["type"] for s in shots}
-    out_frames, seen = [], {}
+    out_frames, first_side = [], {}
     for i, (r, xy) in enumerate(zip(raw, xy_of, strict=True)):
         dets = []
         for g, b, c in zip(r.ids, r.boxes, r.cls, strict=True):
@@ -189,16 +190,16 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
             role = ROLE.get(int(c), "player")
             sd = side.get(team_of[g]) if role != "referee" and g in team_of else None
             if role != "referee":
-                seen.setdefault(g, sd)
+                first_side.setdefault(g, sd)
             p = xy.get(g)
             dets.append(Detection(id=g, role=role, side=sd, box=np.round(b, 1).tolist(),
                                   xy=None if p is None else np.round(p, 2).tolist()))
         out_frames.append(Frame(i=r.i, t=round(r.i / info.fps, 3), shot=r.shot, shot_type=shot_type[r.shot],
                                 home_attacks=1, detections=dets,
-                                ball=None if ball[i] is None else np.round(ball[i], 2).tolist(),
+                                ball=None if ball[i] is None else np.round(ball[i], 2).tolist(), ball_seen=seen[i],
                                 homography=None if r.H is None else (r.H / r.H[2, 2]).tolist(),  # full precision
                                 calib_quality=r.quality, line_cost=r.line_cost))
-    players = [Player(id=g, side=s, number=None, name=None, provisional=True) for g, s in seen.items() if s]
+    players = [Player(id=g, side=s, number=None, name=None, provisional=True) for g, s in first_side.items() if s]
     manifest = RunManifest(name=name, source=source, has_video=has_video, fps=info.fps,
                            width=info.width, height=info.height, n_frames=len(out_frames),
                            home="Home", away="Away", players=players,
@@ -219,3 +220,45 @@ def process(clip: str | Path, out: str | Path, name: str | None = None, source: 
     log(f"done: {len(out_frames)} frames in {time.time() - t0:.0f}s, {len(shots)} shots, "
         f"{len(players)} player tracks, calibrated {sum(r.H is not None for r in raw)}/{len(raw)} frames")
     return folder
+
+
+def mark_ball_seen(clip: str | Path, folder: str | Path, models_dir: str | Path = "models", stride: int = 2,
+                   det_conf: float = 0.1, log=print) -> dict:
+    """For a run made before `ball_seen` was recorded: replay the ball detector over the clip exactly as
+    `process` did (same frames, same search window, forgotten at each camera cut) and mark which stored
+    ball positions were seen and which were filled in. Ball positions themselves are not changed.
+
+    Check: every frame marked seen must project to the stored position (the detector is deterministic)."""
+    import json
+
+    folder = Path(folder)
+    files = [p for p in (folder / "frames.json", folder / "fragments.json") if p.exists()]
+    data = {p: json.loads(p.read_text()) for p in files}
+    by_i = {f["i"]: f for f in data[files[0]]}
+    info, frames = open_clip(clip)
+    det = Detector(models_dir, conf=det_conf)
+    seen, err, shot = {}, [], None
+    for i, img in enumerate(frames):
+        if i % stride or i not in by_i:
+            continue
+        f = by_i[i]
+        if f["shot"] != shot:
+            det.forget_ball()
+            shot = f["shot"]
+        d = det(img, keypoints=False)
+        ok = d.ball is not None and f.get("homography") is not None
+        seen[i] = ok
+        if ok and f["ball"] is not None:
+            px = np.array([(d.ball[0] + d.ball[2]) / 2, (d.ball[1] + d.ball[3]) / 2])
+            err.append(float(np.linalg.norm(apply(np.asarray(f["homography"]), px[None])[0] - np.asarray(f["ball"]))))
+    for p, fl in data.items():
+        for f in fl:
+            f["ball_seen"] = bool(seen.get(f["i"], False))
+        p.write_text(json.dumps(fl, separators=(",", ":")))
+    n, k = len(seen), sum(seen.values())
+    stats = {"frames": n, "seen": k, "filled": sum(1 for f in data[files[0]] if f["ball"] is not None) - k,
+             "match_median_m": float(np.median(err)) if err else None,
+             "match_max_m": float(np.max(err)) if err else None}
+    log(f"ball seen in {k}/{n} frames, {stats['filled']} filled in; seen balls match the stored ones to "
+        f"median {stats['match_median_m']:.3f} m, max {stats['match_max_m']:.3f} m")
+    return stats

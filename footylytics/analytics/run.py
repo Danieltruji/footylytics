@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from footylytics.analytics import offside, pass_options, pressure, value
+from footylytics.analytics import offside, pass_options, pressure, touches, value
 from footylytics.analytics.geometry import Pitch
 from footylytics.analytics.pitch_control import pitch_control, space_share
 from footylytics.analytics.xg import XGModel
@@ -43,7 +43,11 @@ POSS_HOLD_S = 0.5         # keep the last possessor this long when the ball is l
 POSS_CONFIRM = 3          # frames a new teammate must hold the ball before possession changes
 CARRIER_AT_FEET = 2.5     # metres: the player on the ball is shown only while the ball is this close.
                           # Possession (the team) carries on while the ball travels; the ring doesn't.
-BALL_GAP_S = 1.5          # seconds: ball gaps up to this long (same shot) are filled by straight lines
+BALL_GAP_S = 1.5          # seconds: ball gaps up to this long (same shot) are filled by straight lines (drawing only)
+BALL_MAX_SPEED = 40.0     # m/s: faster than any shot (~35 m/s); a jump this fast means one end is a false ball
+BALL_OFF_PITCH_M = 3.0    # metres beyond the lines a real ball can be (a ball just out, a throw-in)
+BALL_ISLAND_S = 0.6       # an impossible jump is believed only if the ball then stays there this long
+BALL_NOISE_M = 1.5        # metres of position noise allowed on top of the speed limit (far-side ball)
 TURNOVER_CONFIRM = 5      # frames an opponent must hold the ball before it counts as a turnover
 SHOT_SPEED = 12.0         # m/s average ball speed over the shot window
 SHOT_WINDOW = 3           # frames the ball must keep moving fast, in a consistent direction
@@ -118,9 +122,45 @@ def _side_of(frames: list[dict], roles: dict[int, str]) -> dict[int, str]:
     return {i: max(v, key=v.get) for i, v in votes.items()}
 
 
-def _fill_ball(frames: list[dict], t: np.ndarray) -> list:
+def clean_ball(frames: list[dict], t: np.ndarray, pitch: Pitch = Pitch()) -> list:
+    """The ball where the detector really saw it and it is physically possible; None everywhere else.
+
+    Dropped: positions the pipeline filled in (ball_seen False), positions well off the pitch, and jumps
+    no ball could make from the last trusted position (a false detection, e.g. on the advertising boards,
+    or the detector flickering to a second "ball"), unless the ball then stays at the new place for
+    BALL_ISLAND_S: a real relocation the detector missed the flight of."""
+    out = []
+    for f in frames:
+        b = f["ball"]
+        ok = (b is not None and f.get("ball_seen") is not False
+              and abs(b[0]) <= pitch.half_l + BALL_OFF_PITCH_M and abs(b[1]) <= pitch.half_w + BALL_OFF_PITCH_M)
+        out.append(b if ok else None)
+    seen = [k for k, b in enumerate(out) if b is not None]
+
+    def possible(a, b):
+        dist = np.hypot(out[b][0] - out[a][0], out[b][1] - out[a][1])
+        return frames[a]["shot"] == frames[b]["shot"] and dist <= BALL_MAX_SPEED * (t[b] - t[a]) + BALL_NOISE_M
+
+    def sustained(n):          # seen[n] starts a run of possible moves lasting BALL_ISLAND_S
+        for m in range(n + 1, len(seen)):
+            if not possible(seen[m - 1], seen[m]):
+                return False
+            if t[seen[m]] - t[seen[n]] >= BALL_ISLAND_S:
+                return True
+        return False
+
+    last = None
+    for n, k in enumerate(seen):
+        if last is None or frames[k]["shot"] != frames[last]["shot"] or possible(last, k) or sustained(n):
+            last = k
+        else:
+            out[k] = None
+    return out
+
+
+def _fill_ball(frames: list[dict], t: np.ndarray, ball: list | None = None) -> list:
     """Ball positions with gaps up to BALL_GAP_S filled within each camera shot (straight lines)."""
-    ball = [f["ball"] for f in frames]
+    ball = [f["ball"] for f in frames] if ball is None else ball
     if len(t) < 2:
         return ball
     step = float(np.median(np.diff(t)))
@@ -132,10 +172,13 @@ def _fill_ball(frames: list[dict], t: np.ndarray) -> list:
     return out
 
 
-def _possession(frames, pos, t, side_of) -> list[int | None]:
+def _possession(frames, pos, t, side_of, skip: set | None = None) -> tuple[list[int | None], list[int | None]]:
     """Possessor per frame, with hysteresis: a new holder must keep the ball for a few frames,
-    longer if they are on the other team (so a ball skimming past an opponent isn't a turnover)."""
+    longer if they are on the other team (so a ball skimming past an opponent isn't a turnover).
+    Also the player actually touching the ball (nearest within POSS_RADIUS) per frame: possession
+    is held POSS_HOLD_S after the ball leaves, so the touches, not possession, say when a pass was played."""
     out: list[int | None] = []
+    touch: list[int | None] = []
     cur, cand, streak, last_seen = None, None, 0, -1e9
     for k, f in enumerate(frames):
         ball = None if f["ball"] is None else np.asarray(f["ball"], float)
@@ -143,7 +186,7 @@ def _possession(frames, pos, t, side_of) -> list[int | None]:
         if ball is not None:
             best = POSS_RADIUS
             for i, p in pos.items():
-                if not np.isnan(p[k, 0]):
+                if not np.isnan(p[k, 0]) and not (skip and (k, i) in skip):
                     d = float(np.linalg.norm(p[k] - ball))
                     if d <= best:
                         best, near = d, i
@@ -162,7 +205,8 @@ def _possession(frames, pos, t, side_of) -> list[int | None]:
         elif t[k] - last_seen > POSS_HOLD_S:
             cur = None
         out.append(cur)
-    return out
+        touch.append(near)
+    return out, touch
 
 
 OFFSIDE_WINDOW_S = 0.25   # judge a pass's offside on the nearest trusted frame within this time of the pass
@@ -196,21 +240,26 @@ def attack_direction(frames: list[dict], pos: dict, side_of: dict, gk: set) -> t
     return (1 if gap > 0 else -1), abs(gap) >= DIRECTION_SURE_M
 
 
-def _events(frames, poss, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) -> list[dict]:
+def _events(frames, poss, touch, side_of, pos, t, home_dir, xg: XGModel, pitch: Pitch) -> list[dict]:
     events = []
-    prev, prev_k = None, None
+    prev, prev_k, last_touch = None, None, None
     for k, who in enumerate(poss):
         if who is not None and prev is not None and who != prev:
             kind = "pass" if side_of.get(who) == side_of.get(prev) else "turnover"
-            a, b = pos[prev][prev_k], pos[who][k]
-            ev = {"t": float(t[prev_k]), "type": kind, "from_id": prev, "to_id": who, "team": side_of.get(prev)}
+            kp = last_touch if last_touch is not None else prev_k     # the pass is played at his last touch
+            a, b = pos[prev][kp], pos[who][k]
+            ev = {"t": float(t[kp]), "type": kind, "from_id": prev, "to_id": who, "team": side_of.get(prev)}
             if not (np.isnan(a[0]) or np.isnan(b[0])):
-                d = home_dir[prev_k] if side_of.get(prev) == "home" else -home_dir[prev_k]
+                d = home_dir[kp] if side_of.get(prev) == "home" else -home_dir[kp]
                 ev["length_m"] = round(float(np.linalg.norm(b - a)), 1)
                 ev["forward_m"] = round(float((b[0] - a[0]) * d), 1)
             events.append(ev)
         if who is not None:
+            if who != prev:
+                last_touch = None
             prev, prev_k = who, k
+        if prev is not None and touch[k] == prev:
+            last_touch = k
     # shots: fast, sustained, consistent ball motion from within range, aimed at the goal mouth
     balls = [None if f["ball"] is None else np.asarray(f["ball"], float) for f in frames]
     last_shot = -1e9
@@ -257,6 +306,41 @@ def _oriented(ids, here, vel, k, d):
     return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
 
 
+POSSESSION = "veto"       # the nearest player within POSS_RADIUS, except where the ball clearly ran past him
+                          # in a straight line at a steady speed (touches.fly_bys). Metrica, unseen game 2:
+                          # passes recall 86% -> 92%, precision 81% -> 88%. Also "proximity" (no veto) and
+                          # "touch" (strict: only when the ball turns / changes pace within 1 m; better on clean
+                          # data, but it dropped real touches on our footage: camera offsets, missed ball frames)
+
+
+def _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch, mode=None):
+    """Who has the ball each frame, the passes / turnovers / shots, and the ball to draw."""
+    seen = clean_ball(frames, t, pitch)      # possession and events: only a ball really seen, and possible
+    ball_of = _fill_ball(frames, t, seen)    # drawing and "at his feet": short gaps filled
+    seen_frames = [{**f, "ball": b} for f, b in zip(frames, seen, strict=True)]
+    mode = mode or POSSESSION
+    if mode == "touch":
+        poss, touch, _ = touches.touch_possession(seen_frames, pos, t)
+    elif mode == "veto":
+        skip = touches.fly_bys(seen_frames, pos, t, POSS_RADIUS)
+        poss, touch = _possession(seen_frames, pos, t, side_of, skip)
+    else:
+        poss, touch = _possession(seen_frames, pos, t, side_of)
+    return poss, _events(seen_frames, poss, touch, side_of, pos, t, home_dir, xg, pitch), ball_of
+
+
+def detect_events(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
+                  mode: str | None = None) -> list[dict]:
+    """Only possession and events, exactly as `analyze` finds them (for scoring against labelled data)."""
+    xg = xg or XGModel.load(XG_PATH)
+    roles = roles_of(frames)
+    pos, _, t = _smooth_tracks(frames, roles)
+    side_of = _side_of(frames, roles)
+    gk = {i for i, r in roles.items() if r == "goalkeeper"}
+    hd, _ = attack_direction(frames, pos, side_of, gk)
+    return _possession_and_events(frames, pos, t, side_of, np.full(len(frames), hd), xg, pitch, mode)[1]
+
+
 def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
             image_size: tuple[int, int] = (1920, 1080)) -> tuple[list[dict], list[dict]]:
     xg = xg or XGModel.load(XG_PATH)     # fitted on StatsBomb open data (scripts/train_xg.py); prior if missing
@@ -267,9 +351,7 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
     gk = {i for i, r in roles.items() if r == "goalkeeper"}
     hd, sure = attack_direction(frames, pos, side_of, gk)
     home_dir = np.full(len(frames), hd)
-    ball_of = _fill_ball(frames, t)          # for possession and the per-moment ball; events keep the raw ball
-    poss = _possession([{**f, "ball": b} for f, b in zip(frames, ball_of, strict=True)], pos, t, side_of)
-    events = _events(frames, poss, side_of, pos, t, home_dir, xg, pitch)
+    poss, events, ball_of = _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch)
     if not sure:   # without a trusted direction, shots and forward metres can't be judged
         events = [{k: v for k, v in e.items() if k != "forward_m"} for e in events if e["type"] != "shot"]
 
@@ -279,7 +361,8 @@ def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = Non
             continue
         here = {i: p[k] for i, p in pos.items() if not np.isnan(p[k, 0])}
         rec = {"i": f["i"], "t": f["t"], "home_attacks": int(home_dir[k]), "direction_sure": sure,
-               "pos": {str(i): np.round(p, 2).tolist() for i, p in here.items()}}
+               "pos": {str(i): np.round(p, 2).tolist() for i, p in here.items()},
+               "ball": None if ball_of[k] is None else np.round(ball_of[k], 2).tolist()}
         carrier = poss[k]
         att = side_of.get(carrier) if carrier is not None else None
         rec["carrier"], rec["poss"] = carrier, att

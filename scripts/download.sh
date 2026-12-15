@@ -26,6 +26,9 @@ case "${1:-}" in
     echo "Downloading roboflow/sports sample clips -> data/samples/ (local use only, see ADR 0002)"
     gdrive data/samples/2e57b9_0.mp4 19PGw55V8aA6GZu5-Aac5_9mCy3fNxmEf
     gdrive data/samples/08fd33_0.mp4 1OG8K6wqUw9t7lp9ms1M48DxRhwTYciK-
+    gdrive data/samples/0bfacc_0.mp4 12TqauVZ9tLAv8kWxTTBFWtgt2hNQ4_ZF
+    gdrive data/samples/573e61_0.mp4 1yYPKuXbHsCxqjA9G-S6aeR2Kcnos8RPU
+    gdrive data/samples/121364_0.mp4 1vVwjW1dE1drIdd4ZSILfbCGPD4weoNiu
     ;;
   gsr)
     split="${2:-valid}"

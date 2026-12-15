@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import { analyticsAt, detectionsAt } from "../lib/data.js";
+import { analyticsAt, ballAt, detectionsAt } from "../lib/data.js";
 import { PITCH, pitchToImage, project } from "../lib/geom.js";
-import { markers } from "../lib/labels.js";
+import { markers, nameOf, tagOf } from "../lib/labels.js";
 import { speedSeries, totals } from "../lib/speed.js";
 
 const COL = {
@@ -59,8 +59,19 @@ function markPath(ctx, pts, p) {
   ctx.beginPath(); pts.slice(0, n).forEach((q, i) => (i ? ctx.lineTo(...q) : ctx.moveTo(...q))); ctx.stroke();
 }
 
-/** Draws the analysis layer for this moment, in video pixels or top-down pitch metres. */
-function draw(canvas, run, t, layers, selectedId, prog) {
+/** The player under the pointer: nearest whose body contains it (referees included, for the hover label). */
+function hitAt(hits, x, y, { players = true, refs = true } = {}) {
+  let hit = null, bd = Infinity;
+  for (const h of hits) {
+    if (h.role === "referee" ? !refs : !players) continue;
+    const d = Math.hypot(h.x - x, h.y - y);
+    if (d < h.r && d < bd) { hit = h; bd = d; }
+  }
+  return hit;
+}
+
+/** Draws the analysis layer for this moment; `mouse` is the pointer over the video, if any. */
+function draw(canvas, run, t, layers, selectedId, prog, mouse) {
   const ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   const cw = canvas.clientWidth, ch = canvas.clientHeight;
@@ -81,6 +92,11 @@ function draw(canvas, run, t, layers, selectedId, prog) {
   const Hinv = frame?.homography && frame.calib_quality !== null ? pitchToImage(frame.homography) : null;
   const toScreen = (x, y) => { const q = Hinv && project(Hinv, x, y); return q ? [q[0] * sx, q[1] * sy] : null; };
   const foot = new Map(dets.map((d) => [d.id, [((d.box[0] + d.box[2]) / 2) * sx, d.box[3] * sy, (d.box[2] - d.box[0]) * sx]]));
+  for (const d of dets) {
+    const [fx, fy, w] = foot.get(d.id);
+    hits.push({ id: d.id, x: fx, y: (d.box[1] * sy + fy) / 2, r: Math.max(16, w * 0.8), role: d.role, top: d.box[1] * sy });
+  }
+  const hover = mouse ? hitAt(hits, mouse.x, mouse.y) : null;
 
   if (layers.line && a && a.line_x != null && Hinv) {
     const pts = [];
@@ -102,7 +118,7 @@ function draw(canvas, run, t, layers, selectedId, prog) {
     ctx.fillStyle = side ? `rgba(${mk[side].rgb},0.42)` : "rgba(242,244,238,0.22)";
     ctx.beginPath(); ctx.ellipse(fx, fy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
     const isPress = d.id === a?.pressure?.id;
-    const ring = isCar ? COL.amber : isPress ? COL.press : d.id === selectedId ? COL.chalk : null;
+    const ring = isCar ? COL.amber : isPress ? COL.press : d.id === selectedId || d.id === hover?.id ? COL.chalk : null;
     if (ring) {
       ctx.strokeStyle = ring; ctx.lineWidth = Math.max(2, 2.6 * sc);
       if (isPress) ctx.setLineDash([5 * sc, 4 * sc]);
@@ -117,27 +133,39 @@ function draw(canvas, run, t, layers, selectedId, prog) {
     }
     if (isPress && layers.pressure && d.id !== selectedId) chip(ctx, fx, fy + ry * 2 + 18 * sc, `${a.pressure.dist} m`, Math.max(0.8, sc), { ink: COL.press });
     const name = label(p);
-    if (layers.names && d.role !== "referee" && name && !dim(d.id) && (p.name || d.id === selectedId || isCar)) {
+    if (layers.names && d.role !== "referee" && name && !dim(d.id) && d.id !== hover?.id && (p.name || d.id === selectedId || isCar)) {
       chip(ctx, fx, d.box[1] * sy - 6, name, Math.max(0.8, sc),
         { badge: p?.name && p.number != null ? String(p.number) : null, badgeColor: teamColor(side) });
     }
-    hits.push({ id: d.id, x: fx, y: (d.box[1] * sy + fy) / 2, r: Math.max(16, w * 0.8), role: d.role });
   }
-  if (frame?.ball && Hinv) {
-    const b = toScreen(...frame.ball);
+  const ball = ballAt(a, frame);
+  if (ball && Hinv) {
+    const b = toScreen(...ball);
     if (b) {
       ctx.fillStyle = COL.amber; ctx.strokeStyle = "#050a07"; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(b[0], b[1] - 12 * sc); ctx.lineTo(b[0] - 6 * sc, b[1] - 22 * sc); ctx.lineTo(b[0] + 6 * sc, b[1] - 22 * sc); ctx.closePath();
       ctx.fill(); ctx.stroke();
     }
   }
-  return hits;
+  if (hover) {                        // hover label: who this is, without opening the panel
+    const s = Math.max(0.8, sc), y = hover.top - 6;
+    if (hover.role === "referee") chip(ctx, hover.x, y, "Referee", s);
+    else {
+      const side = players.get(hover.id)?.side;
+      const named = players.get(hover.id)?.name;
+      chip(ctx, hover.x, y, named ? nameOf(run, hover.id) : tagOf(run, hover.id), s,
+        { badge: named ? tagOf(run, hover.id) : " ", badgeColor: teamColor(side) });
+    }
+  }
+  return { hits, hover };
 }
 
 export default function Stage({ run, t, layers, selectedId, onPick, videoRef, videoSrc, onVideoError, children }) {
   const canvasRef = useRef(null);
   const hitsRef = useRef([]);
   const marker = useRef({ carrier: undefined, start: 0 });
+  const mouse = useRef(null);
+  const repaint = useRef(() => {});
 
   // redraw on every render; when the ball changes hands, run the line-marker until the marks are complete
   useEffect(() => {
@@ -145,26 +173,27 @@ export default function Stage({ run, t, layers, selectedId, onPick, videoRef, vi
     const carrier = analyticsAt(run.analytics, t)?.carrier ?? null;
     if (carrier !== marker.current.carrier) marker.current = { carrier, start: performance.now() };
     let id;
-    const paint = () => {
+    const once = () => {
       const p = reduceMotion() ? 1 : Math.min(1, (performance.now() - marker.current.start) / DRAW_MS);
-      hitsRef.current = draw(c, run, t, layers, selectedId, ease(p));
-      if (p < 1) id = requestAnimationFrame(paint);
+      const { hits, hover } = draw(c, run, t, layers, selectedId, ease(p), mouse.current);
+      hitsRef.current = hits;
+      c.style.cursor = hover && hover.role !== "referee" ? "pointer" : "";
+      return p;
     };
+    const paint = () => { if (once() < 1) id = requestAnimationFrame(paint); };
+    repaint.current = once;           // the pointer moving over a paused clip redraws without a re-render
     paint();
     return () => cancelAnimationFrame(id);
   });
 
+  const at = (e) => { const r = canvasRef.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const click = (e) => {
-    const r = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - r.left, y = e.clientY - r.top;
-    let hit = null, bd = Infinity;
-    for (const h of hitsRef.current) {
-      if (h.role === "referee") continue;
-      const d = Math.hypot(h.x - x, h.y - y);
-      if (d < h.r && d < bd) { hit = h; bd = d; }
-    }
+    const { x, y } = at(e);
+    const hit = hitAt(hitsRef.current, x, y, { refs: false });
     onPick(hit ? hit.id : null);
   };
+  const move = (e) => { mouse.current = at(e); repaint.current(); };
+  const leave = () => { mouse.current = null; repaint.current(); };
 
   const [aw, ah] = [run.manifest.width, run.manifest.height];
   return (
@@ -174,8 +203,10 @@ export default function Stage({ run, t, layers, selectedId, onPick, videoRef, vi
         className="layer"
         ref={canvasRef}
         onClick={click}
+        onMouseMove={move}
+        onMouseLeave={leave}
         role="img"
-        aria-label="Tactical overlay: players, the ball, the offside line and pressure on the ball. Click a player to open their panel."
+        aria-label="Tactical overlay: players, the ball, the offside line and pressure on the ball. Point at a player to see who it is; click to open their panel."
       />
       {children}
     </div>

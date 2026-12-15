@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { analyticsAt, detectionsAt, indexAt } from "../lib/data.js";
+import { analyticsAt, ballAt, detectionsAt, indexAt } from "../lib/data.js";
 import { PITCH, pitchLines } from "../lib/geom.js";
 import { kitColour, markers, nameOf, tagOf } from "../lib/labels.js";
 import { rolesOf } from "../lib/teamstats.js";
@@ -164,8 +164,9 @@ export default function LivePitch({ run, t, layers, selectedId, onPick, homeName
       hits.push({ id, x: px, y: py, r: r + 5 });
     }
     // the ball, in floodlight amber
-    if (frame?.ball) {
-      const [bx, by] = P(...frame.ball);
+    const ball = ballAt(a, frame);
+    if (ball) {
+      const [bx, by] = P(...ball);
       ctx.fillStyle = COL.amber; ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(bx, by, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }

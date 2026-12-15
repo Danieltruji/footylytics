@@ -181,3 +181,51 @@ def test_line_stays_up_while_the_ball_travels_between_two_certain_moments():
     assert flight and all(r.get("line_x") is not None for r in flight)          # no blink during the pass
     assert all(r.get("line_bridged") for r in flight if r.get("poss") is None)
     assert R.LINE_BRIDGE_S >= 1.0
+
+
+def test_filled_in_ball_never_hands_the_ball_to_anyone():
+    """08fd33 at 0:16: a false ball by the boards, then a straight fill back to the carrier that passed
+    a teammate's feet, made two fake passes (W10 -> W11 -> W10)."""
+    frames = []
+    for k in range(45):
+        f = fr(k, base(k), [10.5, 0])
+        if 15 <= k < 20:
+            f["ball"] = [30.0, 39.0]                             # seen, but beyond the touchline
+        elif 20 <= k < 25:
+            f["ball"], f["ball_seen"] = [25.0, 10.0], False      # filled in, right at player 3's feet
+        frames.append(f)
+    recs, events = analyze(frames)
+    assert events == []
+    assert all(r["carrier"] in (2, None) for r in recs)
+    assert recs[22]["ball"] != [25.0, 10.0]                      # the drawn ball doesn't detour either
+
+
+def test_short_false_ball_between_impossible_jumps_is_dropped():
+    from footylytics.analytics.run import clean_ball
+
+    frames = [fr(k, base(k) + [p(4, 40, 20)], [40.0, 20.0] if 15 <= k < 18 else [10.5, 0]) for k in range(40)]
+    t = np.array([f["t"] for f in frames])
+    seen = clean_ball(frames, t)
+    assert all(seen[k] is None for k in range(15, 18)) and seen[14] == [10.5, 0] and seen[18] == [10.5, 0]
+    _, events = analyze(frames)
+    assert events == []                                          # player 4 never "received" it
+
+
+def test_real_fast_ball_is_kept():
+    from footylytics.analytics.run import clean_ball
+
+    frames = [fr(k, base(k), [10.0 + 2.4 * k, 0.0]) for k in range(10)]   # 30 m/s, a hard shot
+    t = np.array([f["t"] for f in frames])
+    assert all(b is not None for b in clean_ball(frames, t))
+
+
+def test_pass_is_timed_at_the_passers_last_touch_not_the_end_of_possession():
+    """Possession is held 0.5 s after the ball leaves (gaps); the pass time must still be the kick.
+    Metrica's hand-logged passes showed ours 0.68 s late before this."""
+    frames = []
+    for k in range(40):
+        ball = [10.5, 0] if k < 15 else ([10 + (k - 15) * 1.5, (k - 15) * 1.0] if k < 25 else [25, 10])
+        frames.append(fr(k, base(k), ball))
+    _, events = analyze(frames)
+    # player 2 stands at (10, 0): the ball is last within 2 m of him at k = 16 ([11.5, 1.0], 1.8 m away)
+    assert [e["type"] for e in events] == ["pass"] and events[0]["t"] == round(16 * 0.08, 3)

@@ -6,7 +6,7 @@ Data:  data/metrica/Sample_Game_N_Raw{EventsData,TrackingData_Home_Team,Tracking
        Sports if results are shown publicly). Two anonymised full matches, 25 fps, synced events.
 
 What this measures: the *logic* that turns positions into events (footylytics.analytics.run:
-clean_ball -> possession -> passes / turnovers), run unchanged on professional tracking data.
+clean_ball -> touches -> possession -> passes / turnovers), run unchanged on professional tracking data.
 Positions here are clean, so camera and ball-detection errors are out of the picture: a miss
 or a false pass here is the logic's fault. Tracking is sampled every 2nd frame (12.5 fps),
 like the pipeline.

@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from footylytics.analytics import offside, pass_options, pressure, value
+from footylytics.analytics import offside, pass_options, pressure, touches, value
 from footylytics.analytics.geometry import Pitch
 from footylytics.analytics.pitch_control import pitch_control, space_share
 from footylytics.analytics.xg import XGModel
@@ -172,7 +172,7 @@ def _fill_ball(frames: list[dict], t: np.ndarray, ball: list | None = None) -> l
     return out
 
 
-def _possession(frames, pos, t, side_of) -> tuple[list[int | None], list[int | None]]:
+def _possession(frames, pos, t, side_of, skip: set | None = None) -> tuple[list[int | None], list[int | None]]:
     """Possessor per frame, with hysteresis: a new holder must keep the ball for a few frames,
     longer if they are on the other team (so a ball skimming past an opponent isn't a turnover).
     Also the player actually touching the ball (nearest within POSS_RADIUS) per frame: possession
@@ -186,7 +186,7 @@ def _possession(frames, pos, t, side_of) -> tuple[list[int | None], list[int | N
         if ball is not None:
             best = POSS_RADIUS
             for i, p in pos.items():
-                if not np.isnan(p[k, 0]):
+                if not np.isnan(p[k, 0]) and not (skip and (k, i) in skip):
                     d = float(np.linalg.norm(p[k] - ball))
                     if d <= best:
                         best, near = d, i
@@ -306,16 +306,31 @@ def _oriented(ids, here, vel, k, d):
     return np.array([here[i] for i in ids]) * d, np.nan_to_num(np.array([vel[i][k] for i in ids])) * d
 
 
-def _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch):
+POSSESSION = "veto"       # the nearest player within POSS_RADIUS, except where the ball clearly ran past him
+                          # in a straight line at a steady speed (touches.fly_bys). Metrica, unseen game 2:
+                          # passes recall 86% -> 92%, precision 81% -> 88%. Also "proximity" (no veto) and
+                          # "touch" (strict: only when the ball turns / changes pace within 1 m; better on clean
+                          # data, but it dropped real touches on our footage: camera offsets, missed ball frames)
+
+
+def _possession_and_events(frames, pos, t, side_of, home_dir, xg, pitch, mode=None):
     """Who has the ball each frame, the passes / turnovers / shots, and the ball to draw."""
     seen = clean_ball(frames, t, pitch)      # possession and events: only a ball really seen, and possible
     ball_of = _fill_ball(frames, t, seen)    # drawing and "at his feet": short gaps filled
     seen_frames = [{**f, "ball": b} for f, b in zip(frames, seen, strict=True)]
-    poss, touch = _possession(seen_frames, pos, t, side_of)
+    mode = mode or POSSESSION
+    if mode == "touch":
+        poss, touch, _ = touches.touch_possession(seen_frames, pos, t)
+    elif mode == "veto":
+        skip = touches.fly_bys(seen_frames, pos, t, POSS_RADIUS)
+        poss, touch = _possession(seen_frames, pos, t, side_of, skip)
+    else:
+        poss, touch = _possession(seen_frames, pos, t, side_of)
     return poss, _events(seen_frames, poss, touch, side_of, pos, t, home_dir, xg, pitch), ball_of
 
 
-def detect_events(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None) -> list[dict]:
+def detect_events(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
+                  mode: str | None = None) -> list[dict]:
     """Only possession and events, exactly as `analyze` finds them (for scoring against labelled data)."""
     xg = xg or XGModel.load(XG_PATH)
     roles = roles_of(frames)
@@ -323,7 +338,7 @@ def detect_events(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None
     side_of = _side_of(frames, roles)
     gk = {i for i, r in roles.items() if r == "goalkeeper"}
     hd, _ = attack_direction(frames, pos, side_of, gk)
-    return _possession_and_events(frames, pos, t, side_of, np.full(len(frames), hd), xg, pitch)[1]
+    return _possession_and_events(frames, pos, t, side_of, np.full(len(frames), hd), xg, pitch, mode)[1]
 
 
 def analyze(frames: list[dict], pitch: Pitch = Pitch(), xg: XGModel | None = None,
